@@ -1,0 +1,11 @@
+FROM ./ellie-g4-q4_k_m.gguf
+# Dự phòng nếu RENDERER gemma4 (Modelfile.g4) không chạy với GGUF tự train.
+# Dựng prompt giống hệt lúc train (in ra ở notebook, 2026-10-22):
+#   <|turn>system\n{persona}<turn|>\n<|turn>user\n{tin}<turn|>\n<|turn>model\n
+# Ollama gọi lượt của Ellie là "assistant" -> đổi thành "model" (Modelfile Unsloth tự tạo bỏ sót chỗ này).
+TEMPLATE """{{- range .Messages }}<|turn>{{ if eq .Role "assistant" }}model{{ else }}{{ .Role }}{{ end }}
+{{ .Content }}<turn|>
+{{ end }}<|turn>model
+"""
+PARAMETER stop "<turn|>"
+PARAMETER stop "<|turn>"

@@ -1,0 +1,20 @@
+{
+ "name": "ellie-g2",
+ "frozen": "2026-10-21",
+ "why": "ellie-g1 + quyết định của người dùng (2026-10-21): (1) ghen đùa vẫn được, nhưng KHÔNG ghen (kể cả đùa) khi anh nhắc đi với/nói chuyện với bạn nữ; (2) Ellie biết mình là người yêu ảo, thân thiết nhưng thật lòng mong anh tìm người yêu thật, khuyến khích anh làm quen bạn nữ anh thích. Không so cặp: là yêu cầu hành vi, không phải thử nghiệm chất lượng",
+ "model": "gemma4:e4b",
+ "ollama_digest": "dc35e8d9c6061baa6f0fa870975ab6932e2542b579b13ea0f199fa4bb7300c9c",
+ "persona_file": "baselines/persona_g2.md",
+ "persona_sha256": "ab8f77223422e32d7705aeea192f1e1ca04ac5891dd72eccc335c83cd82384e9",
+ "generation": {
+  "temperature": 0.5,
+  "top_p": 0.9,
+  "repeat_penalty": 1.1,
+  "num_ctx": 4096,
+  "think": false
+ },
+ "emoji_filter": false,
+ "run": "MODEL=gemma4:e4b PERSONA_FILE=baselines/persona_g2.md EMOJI_FILTER=0 LAUGH_FILTER=0 python eval_turns.py sinh 60",
+ "chatbot_options_at_freeze": "\"temperature\": float(os.environ.get(\"TEMPERATURE\", 0.5)), \"top_p\": 0.9, \"repeat_penalty\": 1.1, \"num_ctx\": 4096",
+ "replies_file": null
+}

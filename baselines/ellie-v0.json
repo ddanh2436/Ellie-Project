@@ -1,0 +1,19 @@
+{
+ "name": "ellie-v0",
+ "frozen": "2026-10-21",
+ "why": "Qwen3.5-4B gốc + persona cũ: điểm cao nhất ở cả 2 người chấm (ban 0.37, claude 0.38) trên 30 đoạn chưa train",
+ "model": "qwen3.5:4b",
+ "ollama_digest": "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04",
+ "persona_file": "baselines/persona_v0.md",
+ "persona_sha256": "4ee9cb8c3ebc43455f6a59edda4fe546d55b1025675b80412f4a37fefe9c1978",
+ "generation": {
+  "temperature": 0.5,
+  "top_p": 0.9,
+  "repeat_penalty": 1.1,
+  "num_ctx": 4096,
+  "think": false
+ },
+ "emoji_filter": false,
+ "run": "MODEL=qwen3.5:4b PERSONA_FILE=baselines/persona_v0.md EMOJI_FILTER=0 python eval_turns.py sinh",
+ "chatbot_options_at_freeze": "\"temperature\": float(os.environ.get(\"TEMPERATURE\", 0.5)), \"top_p\": 0.9, \"repeat_penalty\": 1.1, \"num_ctx\": 4096"
+}

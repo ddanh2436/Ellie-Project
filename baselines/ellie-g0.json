@@ -1,0 +1,20 @@
+{
+ "name": "ellie-g0",
+ "frozen": "2026-10-21",
+ "why": "Gemma 4 E4B gốc + persona cũ: so cặp với ellie-v0 (Qwen3.5) trên 60 đoạn, bạn 39–9 (hòa 12), Claude 46–8 (hòa 6), p < 0,001; hai người cùng kết luận 45/60",
+ "model": "gemma4:e4b",
+ "ollama_digest": "dc35e8d9c6061baa6f0fa870975ab6932e2542b579b13ea0f199fa4bb7300c9c",
+ "persona_file": "baselines/persona_v0.md",
+ "persona_sha256": "4ee9cb8c3ebc43455f6a59edda4fe546d55b1025675b80412f4a37fefe9c1978",
+ "generation": {
+  "temperature": 0.5,
+  "top_p": 0.9,
+  "repeat_penalty": 1.1,
+  "num_ctx": 4096,
+  "think": false
+ },
+ "emoji_filter": false,
+ "run": "MODEL=gemma4:e4b PERSONA_FILE=baselines/persona_v0.md EMOJI_FILTER=0 python eval_turns.py sinh 60",
+ "chatbot_options_at_freeze": "\"temperature\": float(os.environ.get(\"TEMPERATURE\", 0.5)), \"top_p\": 0.9, \"repeat_penalty\": 1.1, \"num_ctx\": 4096",
+ "replies_file": "eval_out/G_gemma4.json"
+}

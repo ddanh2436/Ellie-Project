@@ -1,0 +1,20 @@
+{
+ "name": "ellie-g1",
+ "frozen": "2026-10-21",
+ "why": "ellie-g0 + persona không có cụm ví dụ (thử nghiệm E): so cặp với g0, bạn 31–18 (p 0,085), Claude 24–7 (p 0,003); hết chép câu mẫu, hỏi cuối 43%->31%",
+ "model": "gemma4:e4b",
+ "ollama_digest": "dc35e8d9c6061baa6f0fa870975ab6932e2542b579b13ea0f199fa4bb7300c9c",
+ "persona_file": "baselines/persona_g1.md",
+ "persona_sha256": "290b6f3aa822cc3e18bab1b54e930f33dd0940c508a1b02b875991a811d94272",
+ "generation": {
+  "temperature": 0.5,
+  "top_p": 0.9,
+  "repeat_penalty": 1.1,
+  "num_ctx": 4096,
+  "think": false
+ },
+ "emoji_filter": false,
+ "run": "MODEL=gemma4:e4b PERSONA_FILE=baselines/persona_g1.md EMOJI_FILTER=0 python eval_turns.py sinh 60",
+ "chatbot_options_at_freeze": "\"temperature\": float(os.environ.get(\"TEMPERATURE\", 0.5)), \"top_p\": 0.9, \"repeat_penalty\": 1.1, \"num_ctx\": 4096",
+ "replies_file": "eval_out/E_khongvidu.json"
+}

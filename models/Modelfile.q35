@@ -1,0 +1,17 @@
+# Ellie trên Qwen3.5-4B. Unsloth không tạo Modelfile cho Qwen3.5 nên tự viết.
+# Template phải khớp định dạng lúc train: ChatML, KHÔNG có khối <think> (notebook đã bỏ hết khi train).
+# Điểm dừng <|im_end|> bắt buộc: eos của Qwen3.5 (248046) không phải <|im_end|>, thiếu là model tự viết tiếp lượt của anh.
+FROM ./ellie-q35-q4_k_m.gguf
+TEMPLATE """{{- if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}
+{{- range .Messages }}
+{{- if eq .Role "user" }}<|im_start|>user
+{{ .Content }}<|im_end|>
+{{ else if eq .Role "assistant" }}<|im_start|>assistant
+{{ .Content }}<|im_end|>
+{{ end }}
+{{- end }}<|im_start|>assistant
+"""
+PARAMETER stop "<|im_end|>"
+PARAMETER stop "<|im_start|>"

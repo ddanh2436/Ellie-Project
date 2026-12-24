@@ -1,0 +1,22 @@
+# Bí mật và dữ liệu cá nhân
+.env
+*.db
+*.db-*
+
+# Dữ liệu không được chia sẻ lại (Threads, bộ không license, CC BY-NC) và mọi file sinh ra từ đó: xem SOURCES.md
+raw/
+data/
+persona_data.txt
+threads_data.txt
+threads_openers.txt
+empathy_chillies.txt
+empathy_ed.txt
+distill_data.txt
+eval_out/
+
+# Model 3D cá nhân; chuyển động Mixamo (điều khoản Adobe không cho phát tán file gốc)
+ui/*.vrm
+ui/motions/
+
+*.gguf
+__pycache__/

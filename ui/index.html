@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ellie</title>
+<style>
+/* ───────── Thiết kế (design system: UI UX Pro Max, "AI companion chat dark") ───────── */
+:root {
+  color-scheme: dark;
+  --bg: #0d0a12;
+  --glow-1: rgb(124 58 237 / .22);
+  --glow-2: rgb(236 72 153 / .12);
+  --card: #16111d;
+  --card-2: #1f1829;
+  --line: #2d2439;
+  --ink: #f2eef7;
+  --muted: #b3a8c2;          /* 7:1 trên --card */
+  --primary: #a78bfa;
+  --accent: #ec4899;
+  --me: #be185d;             /* chữ trắng 5.6:1 */
+  --me-2: #9d174d;
+  --her: #251d31;
+  --note: #2a2140;
+  --note-ink: #ddd3ff;
+  --danger: #fb7185;
+  --ok: #34d399;
+  --ring: #c4b5fd;
+  --radius: 22px;
+  --radius-sm: 14px;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --avatar-w: 60%;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: radial-gradient(1200px 700px at 20% 30%, var(--glow-1), transparent 60%),
+              radial-gradient(900px 600px at 85% 90%, var(--glow-2), transparent 60%), var(--bg);
+  color: var(--ink); font: 16px/1.55 var(--font);
+  display: grid; grid-template-columns: minmax(0, var(--avatar-w)) 14px minmax(320px, 1fr);
+  padding: 16px; height: 100dvh; overflow: hidden;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 10px; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ───────── Khu nhân vật ───────── */
+#stage {
+  position: relative; border-radius: var(--radius); overflow: hidden; min-height: 0;
+  background: radial-gradient(55% 50% at 50% 36%, rgb(110 150 255 / .38), transparent 72%),
+              linear-gradient(180deg, #17247c 0%, #0b1240 100%);       /* đêm xanh như tranh mẫu */
+  border: 1px solid var(--line);
+}
+#stage canvas { position: relative; z-index: 1; display: block; width: 100%; height: 100%; }
+/* bướm xanh bay chậm phía sau Ellie (dưới canvas) */
+.flutter { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.flutter i { position: absolute; left: var(--x); top: var(--y); width: var(--s, 30px); aspect-ratio: 1; opacity: .8;
+  filter: drop-shadow(0 0 6px rgb(120 160 255 / .7)); animation: drift var(--d, 14s) ease-in-out infinite alternate; animation-delay: var(--dl, 0s); }
+.flutter svg { display: block; width: 100%; height: 100%; animation: flap .4s ease-in-out infinite alternate; }
+@keyframes flap { to { transform: scaleX(.3); } }
+@keyframes drift { 0% { translate: 0 0; rotate: -10deg; } 50% { translate: 50px -40px; rotate: 8deg; } 100% { translate: -30px -90px; rotate: -6deg; } }
+body.still .flutter :is(i, svg) { animation: none; }
+.overlay { position: absolute; inset: 0; z-index: 2; display: none; place-items: center; text-align: center; padding: 24px; color: var(--muted); }
+.overlay.show { display: grid; }
+.overlay b { color: var(--ink); display: block; margin-bottom: 6px; }
+.progress { width: min(240px, 60%); height: 6px; border-radius: 99px; background: var(--card-2); overflow: hidden; margin: 12px auto 0; }
+.progress > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--primary), var(--accent)); transition: width .2s; }
+
+/* ───────── Thanh chia khung ───────── */
+#splitter { position: relative; cursor: col-resize; touch-action: none; }
+#splitter::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 48px; translate: -50% -50%;
+  border-radius: 99px; background: var(--line); transition: background .2s, height .2s; }
+#splitter:hover::after, #splitter:focus-visible::after, #splitter.dragging::after { background: var(--primary); height: 72px; }
+
+/* ───────── Khu chat ───────── */
+#side { display: flex; flex-direction: column; min-height: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+header { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 18px; border-bottom: 1px solid var(--line); }
+.badge { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: linear-gradient(135deg, rgb(167 139 250 / .25), rgb(236 72 153 / .25)); color: #f9a8d4; }
+.who { flex: 1; min-width: 0; }
+.who h1 { font-size: 17px; margin: 0; line-height: 1.2; }
+#status { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+#status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); transition: background .3s; }
+#status[data-state="thinking"]::before { background: var(--primary); }
+#status[data-state="speaking"]::before { background: var(--accent); }
+.iconbtn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; border: 1px solid transparent;
+  background: transparent; color: var(--muted); transition: background .2s, color .2s; }
+.iconbtn:hover { background: var(--card-2); color: var(--ink); }
+
+#log { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 8px; scroll-behavior: smooth; }
+.msg { max-width: 84%; padding: 10px 15px; border-radius: 20px; white-space: pre-wrap; overflow-wrap: anywhere; animation: rise .25s var(--ease); }
+.me { align-self: flex-end; background: linear-gradient(135deg, var(--me), var(--me-2)); color: #fff; border-bottom-right-radius: 6px; }
+.her { align-self: flex-start; background: var(--her); border-bottom-left-radius: 6px; }
+.sys { align-self: center; font-size: 13px; color: var(--muted); text-align: center; white-space: pre-wrap; max-width: 90%; }
+.note { align-self: center; display: flex; gap: 6px; align-items: center; font-size: 13px; background: var(--note); color: var(--note-ink); padding: 6px 12px; border-radius: 99px; }
+.note svg.i { width: 15px; height: 15px; }
+.ask { align-self: center; background: var(--note); color: var(--note-ink); padding: 12px 14px; border-radius: var(--radius-sm); font-size: 14px; max-width: 92%; }
+.ask .row { display: flex; gap: 8px; margin-top: 8px; }
+.chip { min-height: 36px; border: 1px solid var(--line); background: var(--card-2); border-radius: 99px; padding: 6px 14px; font-size: 14px; transition: border-color .2s; }
+.chip:hover { border-color: var(--primary); }
+.chip.danger { color: var(--danger); }
+.typing { align-self: flex-start; background: var(--her); border-radius: 20px; padding: 13px 16px; display: flex; gap: 5px; }
+.typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: dot 1.2s infinite; }
+.typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes dot { 0%, 60%, 100% { opacity: .3; translate: 0 0; } 30% { opacity: 1; translate: 0 -3px; } }
+@keyframes rise { from { opacity: 0; translate: 0 6px; } }
+
+form { display: flex; gap: 8px; align-items: flex-end; padding: 12px 14px 8px; }
+textarea { flex: 1; resize: none; background: var(--card-2); border: 1px solid var(--line); border-radius: 18px;
+  padding: 11px 15px; max-height: 140px; line-height: 1.45; }
+textarea::placeholder { color: var(--muted); }
+textarea:focus { outline: none; border-color: var(--primary); }
+#send { width: 46px; height: 46px; border: 0; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, var(--accent), #db2777); transition: filter .2s, opacity .2s; }
+#send:hover { filter: brightness(1.1); }
+#send:disabled { opacity: .45; cursor: default; }
+footer { display: flex; gap: 4px; justify-content: space-between; padding: 0 12px 10px; font-size: 13px; }
+.link { background: none; border: 0; color: var(--muted); padding: 8px 8px; min-height: 36px; border-radius: 10px; }
+.link:hover { color: var(--ink); background: var(--card-2); }
+
+/* ───────── Hộp thoại ───────── */
+dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 0; width: min(560px, 92vw);
+  background: var(--card); color: var(--ink); }
+dialog::backdrop { background: rgb(8 5 12 / .6); backdrop-filter: blur(2px); }
+.dlg-head { display: flex; align-items: center; gap: 8px; padding: 14px 14px 14px 20px; border-bottom: 1px solid var(--line); }
+.dlg-head h2 { font-size: 16px; margin: 0; flex: 1; }
+.dlg-body { max-height: 62vh; overflow-y: auto; padding: 8px 20px 20px; }
+.mem { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.mem small { color: var(--muted); grid-column: 1; }
+.mem .acts { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 6px; align-items: start; }
+.setting { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.setting small { color: var(--muted); grid-column: 1; }
+.setting > :is(input, select, .seg) { grid-row: 1 / span 2; grid-column: 2; }
+.switch { appearance: none; width: 46px; height: 28px; border-radius: 99px; background: var(--card-2); border: 1px solid var(--line);
+  position: relative; cursor: pointer; transition: background .2s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: translate .2s, background .2s; }
+.switch:checked { background: var(--primary); border-color: var(--primary); }
+.switch:checked::after { translate: 18px 0; background: #fff; }
+.seg { display: flex; background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+.seg label { padding: 6px 10px; border-radius: 9px; font-size: 14px; cursor: pointer; color: var(--muted); }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg input:checked + span { color: var(--ink); }
+.seg label:has(input:checked) { background: var(--primary); }
+.seg label:has(input:checked) span { color: #1b1030; font-weight: 600; }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--ring); }
+input[type=range] { accent-color: var(--primary); width: 160px; }
+select { background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-height: 40px; }
+.preview { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0 14px; border-bottom: 1px solid var(--line); }
+.help { padding: 14px 0 0; }
+.help dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 10px 0 0; font-size: 14px; }
+.help dt { font-family: ui-monospace, Consolas, monospace; color: var(--note-ink); }
+.help dd { margin: 0; color: var(--muted); }
+header .chip { min-height: 40px; }
+
+/* ───────── Chế độ chỉ chat + màn hình nhỏ ───────── */
+body.chat-only { grid-template-columns: 1fr; max-width: 820px; margin: 0 auto; }
+body.chat-only :is(#stage, #splitter) { display: none; }
+@media (max-width: 820px) {
+  body { grid-template-columns: 1fr; grid-template-rows: 40dvh 1fr; gap: 10px; padding: 10px; }
+  #splitter, .wide-only { display: none !important; }
+  .msg { max-width: 90%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "/ui/vendor/three.module.js",
+  "three/addons/": "/ui/vendor/addons/",
+  "@pixiv/three-vrm": "/ui/vendor/three-vrm.module.min.js"
+} }
+</script>
+</head>
+<body>
+<!-- Biểu tượng SVG (kiểu Lucide), dùng lại bằng <use> -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <linearGradient id="g-wing" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9cc0ff"/><stop offset=".55" stop-color="#3f67e8"/><stop offset="1" stop-color="#1c2f9e"/></linearGradient>
+  <symbol id="i-fly" viewBox="0 0 32 32"><g fill="url(#g-wing)" stroke="#c9dbff" stroke-width=".6">
+    <path d="M16 15C11 3 2 3 3 11c1 5 7 6 13 4Z"/><path d="M16 15c5-12 14-12 13-4-1 5-7 6-13 4Z"/>
+    <path d="M16 16c-6 2-10 9-6 11 4 1 5-6 6-11Z"/><path d="M16 16c6 2 10 9 6 11-4 1-5-6-6-11Z"/></g>
+    <path d="M16 9v15" stroke="#0e1a5c" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m3 3 3 9-3 9 19-9Z"/><path d="M6 12h16"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+</svg>
+
+<main id="stage" aria-label="Nhân vật Ellie">
+  <div class="flutter" aria-hidden="true">
+    <i style="--x:8%;--y:62%;--d:16s"><svg><use href="#i-fly"/></svg></i>
+    <i style="--x:18%;--y:22%;--d:19s;--s:22px;--dl:-6s"><svg><use href="#i-fly"/></svg></i>
+    <i style="--x:78%;--y:30%;--d:15s;--s:26px;--dl:-3s"><svg><use href="#i-fly"/></svg></i>
+    <i style="--x:84%;--y:70%;--d:21s;--s:34px;--dl:-9s"><svg><use href="#i-fly"/></svg></i>
+    <i style="--x:62%;--y:12%;--d:18s;--s:18px;--dl:-12s"><svg><use href="#i-fly"/></svg></i>
+  </div>
+  <div class="overlay" id="loading" role="status"><div><b>Đang gọi Ellie…</b><span id="loadpct">0%</span><div class="progress"><i id="loadbar"></i></div></div></div>
+  <div class="overlay" id="stage-error" role="alert"><div id="stage-error-text"></div></div>
+</main>
+<div id="splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Kéo để đổi độ rộng khung nhân vật (phím mũi tên)" aria-valuemin="35" aria-valuemax="75" aria-valuenow="60"></div>
+
+<section id="side" aria-label="Trò chuyện">
+  <header>
+    <div class="badge" aria-hidden="true"><svg class="i"><use href="#i-heart"/></svg></div>
+    <div class="who"><h1>Ellie</h1><div id="status" data-state="idle" aria-live="polite">Đang ở đây</div></div>
+    <button class="iconbtn" id="btn-mem" type="button" aria-label="Ký ức" title="Ký ức"><svg class="i"><use href="#i-book"/></svg></button>
+    <button class="iconbtn" id="btn-set" type="button" aria-label="Tùy chỉnh" title="Tùy chỉnh"><svg class="i"><use href="#i-sliders"/></svg></button>
+    <button class="chip" id="btn-bye" type="button" title="Kết thúc buổi trò chuyện, Ellie ghi nhớ những điều mới">Tạm biệt</button>
+  </header>
+  <div id="log" aria-live="polite" aria-label="Tin nhắn"></div>
+  <form id="form">
+    <label class="sr-only" for="input">Tin nhắn cho Ellie</label>
+    <textarea id="input" rows="1" placeholder="Nhắn cho Ellie…" autocomplete="off"></textarea>
+    <button id="send" type="submit" aria-label="Gửi"><svg class="i"><use href="#i-send"/></svg></button>
+  </form>
+  <footer>
+    <span><button class="link" type="button" id="lnk-mem">Ký ức</button><button class="link" type="button" id="lnk-clear">Xoá lịch sử trò chuyện</button></span>
+    <button class="link" type="button" id="lnk-set">Tùy chỉnh</button>
+  </footer>
+</section>
+
+<dialog id="memdlg" aria-labelledby="memdlg-h">
+  <div class="dlg-head"><h2 id="memdlg-h">Những điều Ellie nhớ</h2>
+    <button class="chip" id="btn-pause" type="button"></button>
+    <button class="iconbtn" type="button" data-close aria-label="Đóng"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-body" id="memlist"></div>
+</dialog>
+
+<dialog id="setdlg" aria-labelledby="setdlg-h">
+  <div class="dlg-head"><h2 id="setdlg-h">Tùy chỉnh</h2>
+    <button class="iconbtn" type="button" data-close aria-label="Đóng"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-body">
+    <label class="setting"><span>Giảm chuyển động</span><small id="reduce-hint">Tắt lắc lư, liếc mắt, cử chỉ tay. Vẫn giữ chớp mắt và biểu cảm.</small>
+      <input class="switch" type="checkbox" id="opt-reduce"></label>
+    <div class="setting" role="radiogroup" aria-labelledby="frame-l"><span id="frame-l">Khung nhân vật</span><small>Cận mặt, nửa người hoặc toàn thân.</small>
+      <div class="seg">
+        <label><input type="radio" name="frame" value="face"><span>Cận mặt</span></label>
+        <label><input type="radio" name="frame" value="bust"><span>Nửa người</span></label>
+        <label><input type="radio" name="frame" value="full"><span>Toàn thân</span></label>
+      </div></div>
+    <label class="setting wide-only"><span>Độ rộng khung nhân vật</span><small>Cũng kéo được thanh giữa hai khung, hoặc dùng phím mũi tên.</small>
+      <input type="range" id="opt-width" min="35" max="75" step="1"></label>
+    <label class="setting"><span>Chỉ hiện khung chat</span><small>Ẩn nhân vật để tập trung đọc; máy cũng đỡ tốn GPU.</small>
+      <input class="switch" type="checkbox" id="opt-chatonly"></label>
+    <label class="setting" id="voice-row"><span>Ellie đọc câu trả lời</span><small id="voice-note"></small>
+      <input class="switch" type="checkbox" id="opt-voice"></label>
+    <label class="setting" id="voice-pick-row" hidden><span>Giọng của Ellie</span><small>Đổi giọng rồi nhắn một câu để nghe thử.</small>
+      <select id="opt-voice-name"></select></label>
+    <div class="setting"><span>Xem thử hoạt ảnh</span><small>Ellie tự dùng các hoạt ảnh này theo nội dung trò chuyện.</small></div>
+    <div class="preview" id="preview">
+      <button class="chip" type="button" data-g="wave">Vẫy tay</button><button class="chip" type="button" data-g="nod">Gật đầu</button>
+      <button class="chip" type="button" data-g="tilt">Nghiêng đầu</button><button class="chip" type="button" data-g="bounce">Mừng rỡ</button><button class="chip" type="button" data-g="shy">Ngại ngùng</button>
+      <button class="chip" type="button" data-e="happy">Cười</button><button class="chip" type="button" data-e="relaxed">Dịu dàng</button>
+      <button class="chip" type="button" data-e="sad">Buồn</button><button class="chip" type="button" data-e="surprised">Ngạc nhiên</button>
+      <button class="chip" type="button" data-s="thinking">Đang nghĩ</button><button class="chip" type="button" data-s="listening">Đang nghe</button>
+    </div>
+    <div class="help"><span>Lệnh gõ trong ô chat</span>
+      <dl><dt>/memories</dt><dd>xem những điều Ellie nhớ (có số id)</dd>
+        <dt>/edit &lt;id&gt; &lt;nội dung&gt;</dt><dd>sửa một ký ức</dd>
+        <dt>/forget &lt;id&gt;</dt><dd>xoá một ký ức</dd>
+        <dt>/pause · /resume</dt><dd>tạm tắt / bật lại ghi nhớ</dd>
+        <dt>/reset</dt><dd>xoá lịch sử trò chuyện (ký ức vẫn giữ)</dd></dl></div>
+  </div>
+</dialog>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+// ═════════ Cài đặt (lưu trong trình duyệt; lỗi lưu thì dùng mặc định) ═════════
+const prefersReduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const settings = Object.assign({ reduce: prefersReduce, frame: 'bust', width: 60, chatOnly: false, voice: true },
+  (() => { try { return JSON.parse(localStorage.getItem('ellie-ui') || '{}'); } catch { return {}; } })());
+const save = () => { try { localStorage.setItem('ellie-ui', JSON.stringify(settings)); } catch {} };
+if (prefersReduce) document.getElementById('reduce-hint').textContent += ' Máy đang bật "giảm hiệu ứng" (Windows: Settings → Accessibility → Visual effects → Animation effects) nên mục này tự bật; tắt ở đây nếu muốn Ellie cử động.';
+
+// ═════════ AnimationController: 3 lớp trộn với nhau (nền · biểu cảm · cử chỉ), không lớp nào ghi đè lớp nào ═════════
+const EMOTIONS = ['neutral', 'happy', 'sad', 'relaxed', 'surprised'];
+const GESTURES = ['none', 'nod', 'tilt', 'wave', 'bounce', 'shy'];
+const ease = x => x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x);           // smoothstep
+const approach = (cur, goal, rate, dt) => cur + (goal - cur) * Math.min(1, rate * dt);
+const VISEME = { a: 'aa', ă: 'aa', â: 'aa', e: 'ee', ê: 'ee', i: 'ih', y: 'ih', o: 'oh', ô: 'oh', ơ: 'oh', u: 'ou', ư: 'ou' };
+// Preset happy/relaxed của VRoid (Fcl_ALL_*) nhắm hẳn mắt -> tự trộn morph thành phần: miệng + chân mày, mắt chỉ hơi híp.
+// Model không phải VRoid thì không có các morph này: mặt giữ trung tính, mọi thứ khác vẫn chạy.
+const FACE = {
+  neutral: {},
+  // không dùng Fcl_EYE_Joy/Fun: trên model cô dâu chỉ 0.26 đã nhắm hẳn mắt (chụp kiểm 2026-10-27)
+  happy: { Fcl_MTH_Fun: 0.7, Fcl_MTH_Joy: 0.3, Fcl_BRW_Joy: 0.8 },          // cười hé miệng
+  relaxed: { Fcl_MTH_Fun: 0.95, Fcl_BRW_Fun: 0.6 },                        // cười mím, dịu
+  sad: { Fcl_MTH_Sorrow: 0.55, Fcl_BRW_Sorrow: 0.9, Fcl_EYE_Sorrow: 0.35 },
+  surprised: { Fcl_MTH_Surprised: 0.45, Fcl_BRW_Surprised: 0.9, Fcl_EYE_Surprised: 0.4 },
+};
+try { for (const [k, v] of Object.entries(JSON.parse(new URLSearchParams(location.search).get('face')) ?? {})) FACE[k] = v; } catch {}   // ?face={"happy":{...}} để thử
+const FACE_MORPHS = [...new Set(Object.values(FACE).flatMap(Object.keys))];
+const WAVE_POSE = { uz: 0.6, uy: 0.4, lz: -2.0, swing: 0.22, hx: -1.2 };    // góc (radian) tay phải khi vẫy
+try { Object.assign(WAVE_POSE, JSON.parse(new URLSearchParams(location.search).get('wavepose'))); } catch {}
+const TILT = { z: 0.36, y: 0.08, x: 0.06 };                                 // nghiêng đầu (rad, chia cổ 35% / đầu 65%)
+const IDLE_SMILE = 0.2;                                                    // lúc rảnh: nụ cười rất nhẹ (relaxed)
+const _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const addRot = (b, x, y, z) => b?.quaternion.multiply(_q.setFromEuler(_e.set(x, y, z)));
+const towards = (b, x, y, z, w) => b?.quaternion.slerp(_q.setFromEuler(_e.set(x, y, z)), w);
+
+// ═════════ Chuyển động Mixamo (FBX "Without Skin" trong ui/motions) ═════════
+// Thiếu file nào thì bỏ qua file đó; thiếu "idle" thì dùng lại chuyển động tự viết.
+// tên kết thúc bằng "2" là bản thay thế: mỗi lần vào trạng thái chọn ngẫu nhiên một bản cho đỡ lặp
+const MOTION_FILES = {
+  idle: 'breathing-idle.fbx', happy: 'happy-idle.fbx', sad: 'sad-idle.fbx', sad2: 'sad-idle-2.fbx',
+  think: 'thinking.fbx', talk: 'talking.fbx', talk2: 'talking-2.fbx',
+  nod: 'nod.fbx', excited: 'excited.fbx', shy: 'bashful.fbx', wave: 'waving.fbx',
+};
+const GESTURE_CLIP = { nod: 'nod', bounce: 'excited', shy: 'shy', wave: 'wave' };          // cử chỉ nào có clip thì dùng clip, không thì tự viết
+const ONCE_MIX = { shy: 0.6 };                                               // Bashful quay hẳn người đi: chỉ trộn 60% để vẫn thấy mặt
+const BASE_MIX = { sad: 0.5 };                                               // Sad Idle gục hẳn đầu: nửa buồn, nửa nền, vẫn nhìn được anh
+// Clip Mixamo xoay đầu/cổ rất mạnh (đo 2026-10-27: Thinking 42°, Talking2 34°, Bashful 40°, Excited 56°) -> chỉ giữ một phần.
+// Hông cũng vậy (Sad 38°, Excited 36°, Bashful 28°): giữ ít để Ellie không quay người đi khỏi anh.
+const HEAD_KEEP = { idle: 0.35, nod: 0.8 }, HEAD_KEEP_DEFAULT = 0.45;
+const HIPS_KEEP = 0.4;
+const ARM_OUT = 0.12;                                                        // đưa tay ra ngoài chút (rad) để không lẫn vào váy xoè
+// vật liệu vải mỏng trong model hiện tại: khăn voan làm bằng nhóm tóc thứ 3 trong VRoid.
+// Thêm/bớt nhóm tóc rồi xuất lại thì số có thể đổi -> thử bằng ?sheer=HAIR_0x và chụp so
+const SHEER_MATERIALS = new RegExp(new URLSearchParams(location.search).get('sheer') || 'N00_000_Hair_00_HAIR_03');
+const FADE = 1.6;                                                           // tốc độ chuyển giữa các clip (nhỏ = chậm, mượt hơn)
+const MIXAMO_TO_VRM = {
+  Hips: 'hips', Spine: 'spine', Spine1: 'chest', Spine2: 'upperChest', Neck: 'neck', Head: 'head',
+  LeftShoulder: 'leftShoulder', LeftArm: 'leftUpperArm', LeftForeArm: 'leftLowerArm', LeftHand: 'leftHand',
+  RightShoulder: 'rightShoulder', RightArm: 'rightUpperArm', RightForeArm: 'rightLowerArm', RightHand: 'rightHand',
+  LeftUpLeg: 'leftUpperLeg', LeftLeg: 'leftLowerLeg', LeftFoot: 'leftFoot', LeftToeBase: 'leftToes',
+  RightUpLeg: 'rightUpperLeg', RightLeg: 'rightLowerLeg', RightFoot: 'rightFoot', RightToeBase: 'rightToes',
+};
+for (const side of ['Left', 'Right']) {
+  const l = side.toLowerCase();
+  MIXAMO_TO_VRM[`${side}HandThumb1`] = `${l}ThumbMetacarpal`; MIXAMO_TO_VRM[`${side}HandThumb2`] = `${l}ThumbProximal`; MIXAMO_TO_VRM[`${side}HandThumb3`] = `${l}ThumbDistal`;
+  for (const f of ['Index', 'Middle', 'Ring', 'Little']) {
+    const mx = f === 'Little' ? 'Pinky' : f;
+    MIXAMO_TO_VRM[`${side}Hand${mx}1`] = `${l}${f}Proximal`; MIXAMO_TO_VRM[`${side}Hand${mx}2`] = `${l}${f}Intermediate`; MIXAMO_TO_VRM[`${side}Hand${mx}3`] = `${l}${f}Distal`;
+  }
+}
+// Theo ví dụ chính thức của three-vrm (loadMixamoAnimation): đổi góc từ hệ xương Mixamo sang xương chuẩn hoá của VRM
+function mixamoClip(asset, vrm, headKeep = 1) {                            // headKeep < 1: giảm độ xoay đầu/cổ của clip
+  const id = new THREE.Quaternion();
+  const clip = THREE.AnimationClip.findByName(asset.animations, 'mixamo.com') ?? asset.animations[0];
+  const v = new THREE.Vector3(), restInv = new THREE.Quaternion(), parentRest = new THREE.Quaternion(), q = new THREE.Quaternion();
+  const hipsScale = vrm.humanoid.getNormalizedBoneNode('hips').getWorldPosition(v).y / asset.getObjectByName('mixamorigHips').position.y;
+  const vrm0 = vrm.meta?.metaVersion === '0', tracks = [];
+  for (const track of clip.tracks) {
+    const [rig, prop] = track.name.split('.');
+    const node = vrm.humanoid.getNormalizedBoneNode(MIXAMO_TO_VRM[rig.replace('mixamorig', '')]), src = asset.getObjectByName(rig);
+    if (!node || !src) continue;
+    src.getWorldQuaternion(restInv).invert(); src.parent.getWorldQuaternion(parentRest);
+    if (track instanceof THREE.QuaternionKeyframeTrack) {
+      const vals = track.values.slice();
+      const keep = /Neck|Head$/.test(rig) ? headKeep : /Hips$/.test(rig) ? HIPS_KEEP : 1;
+      for (let i = 0; i < vals.length; i += 4) {
+        q.fromArray(vals, i).premultiply(parentRest).multiply(restInv);
+        if (keep < 1) q.copy(id.identity().slerp(q, keep));
+        q.toArray(vals, i);
+      }
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${node.name}.${prop}`, track.times, vals.map((x, i) => vrm0 && i % 2 === 0 ? -x : x)));
+    } else if (track instanceof THREE.VectorKeyframeTrack && rig === 'mixamorigHips') {
+      // chỉ giữ nhún lên xuống; khoá ngang/trước-sau để Ellie không trôi khỏi giữa khung
+      tracks.push(new THREE.VectorKeyframeTrack(`${node.name}.${prop}`, track.times, track.values.map((x, i) => i % 3 === 1 ? x * hipsScale : node.position.getComponent(i % 3))));
+    }
+  }
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
+class Motion {                                                              // trộn bằng trọng số: tổng luôn = 1, không bao giờ rơi về tư thế chữ T
+  constructor(vrm, clips) {
+    this.mixer = new THREE.AnimationMixer(vrm.scene); this.a = {}; this.w = {}; this.once = null;
+    for (const [n, c] of Object.entries(clips)) { this.a[n] = this.mixer.clipAction(c).play(); this.w[n] = n === 'idle' ? 1 : 0; }
+  }
+  has(n) { return n in this.a; }
+  play(n, t) {                                                              // phát một lần (gật đầu), trả về độ dài
+    const a = this.a[n].reset().setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.play();
+    const d = a.getClip().duration; this.once = { n, end: t + d }; return d;
+  }
+  update(dt, t, base) {
+    if (this.once && t > this.once.end - 0.6) this.once = null;            // về lại nền trước khi clip hết
+    if (base === 'idle' && this.base && this.base !== 'idle') {             // rời clip về nền: chờ clip chạy hết vòng (tối đa 4 s), không cắt ngang
+      const a = this.a[this.cur];
+      this.leaving ??= t;
+      if (t - this.leaving < 4 && a.getClip().duration - a.time > 0.8) base = this.base;
+    }
+    if (base !== this.base) {                                               // vào trạng thái mới: chọn bản, chạy clip từ đầu
+      this.base = base; this.leaving = null;
+      this.cur = this.has(base + '2') && Math.random() < 0.5 ? base + '2' : base;
+      if (base !== 'idle') this.a[this.cur].time = 0;
+    }
+    const b = BASE_MIX[base] ?? 1; base = this.cur;
+    const k = this.once ? ONCE_MIX[this.once.n] ?? 1 : 0;                  // một phần cử chỉ + phần còn lại là nền: tổng vẫn = 1
+    for (const n in this.a) {
+      const goal = (this.once?.n === n ? k : 0) + (base === n ? (1 - k) * b : 0) + (n === 'idle' ? (1 - k) * (1 - b) : 0);
+      this.w[n] = approach(this.w[n], goal, FADE, dt); this.a[n].setEffectiveWeight(this.w[n]);
+    }
+    this.mixer.update(dt);
+  }
+}
+
+class AnimationController {
+  constructor(vrm, lookTarget) {
+    this.vrm = vrm; this.look = lookTarget; this.state = 'idle'; this.reduce = false;
+    this.mood = { name: 'neutral', target: 0, start: 0, until: 0 };
+    this.w = Object.fromEntries(EMOTIONS.map(e => [e, 0]));             // trọng số biểu cảm hiện tại
+    this.faces = []; vrm.scene.traverse(o => { if (o.morphTargetDictionary) this.faces.push(o); });
+    this.vis = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 }; this.visGoal = { ...this.vis };
+    this.gest = null;                                                        // {name, t0, dur}
+    this.s = { listen: 0, think: 0, speak: 0 };                              // trộn trạng thái 0..1
+    this.gaze = new THREE.Vector2(); this.gazeGoal = new THREE.Vector2(); this.pointer = new THREE.Vector2();
+    this.nextSaccade = 3; this.saccadeEnd = 0;
+    this.nextBlink = 2; this.blinkT = -1;
+    this.base = lookTarget.position.clone();
+    this.hipsY = vrm.humanoid.getNormalizedBoneNode('hips').position.y;
+  }
+  setState(s) { this.state = s; }
+  react(r = {}) {                                                            // giá trị lạ -> trung tính, chat vẫn chạy
+    const name = EMOTIONS.includes(r.emotion) ? r.emotion : 'neutral';
+    const k = Math.max(0, Math.min(1, Number(r.intensity) || 0));
+    // đổi mặt sau một nhịp (không cười ngay khi chữ vừa hiện), giữ lâu rồi mới nhạt dần
+    this.mood = { name, target: k, start: this.t + 0.4, until: this.t + 8 + 10 * k };
+    if (GESTURES.includes(r.gesture) && r.gesture !== 'none') this.gesture(r.gesture);
+  }
+  gesture(name) {
+    if (this.reduce || (this.gest && this.t - this.gest.t0 < this.gest.dur)) return;   // đang làm thì không chen
+    const c = GESTURE_CLIP[name], clip = c && this.motion?.has(c) ? this.motion.play(c, this.t) : 0;
+    this.gest = { name, t0: this.t, dur: clip || { nod: 1.1, tilt: 1.8, wave: 2.2, bounce: 1.2, shy: 1.8 }[name] };
+  }
+  speak(ch) {                                                                // mỗi chữ hiện ra -> khẩu hình theo nguyên âm
+    const v = VISEME[ch.toLowerCase().normalize('NFD')[0]] ?? VISEME[ch.toLowerCase()];
+    for (const k in this.visGoal) this.visGoal[k] = 0;
+    if (v) this.visGoal[v] = 0.55; else if (/\S/.test(ch)) this.visGoal.aa = 0.12;
+  }
+  quiet() { for (const k in this.visGoal) this.visGoal[k] = 0; }
+  gestureWeight() {
+    if (this.hold) return [this.hold, 1, 0.5];                             // ?hold=wave: giữ cử chỉ để chụp/canh góc
+    if (!this.gest) return [null, 0, 0];
+    const p = (this.t - this.gest.t0) / this.gest.dur;
+    if (p >= 1) { this.gest = null; return [null, 0, 0]; }
+    return [this.gest.name, ease(p / 0.25) * ease((1 - p) / 0.3), p];       // vào 25% · ra 30%
+  }
+  update(dt, t) {
+    this.t = t;
+    const H = this.vrm.humanoid, E = this.vrm.expressionManager, m = this.reduce ? 0 : 1;
+    const bone = n => H.getNormalizedBoneNode(n);
+    for (const k of Object.keys(this.s)) this.s[k] = approach(this.s[k], { listen: 'listening', think: 'thinking', speak: 'speaking' }[k] === this.state ? 1 : 0, 3, dt);
+    const calm = 1 - 0.4 * this.s.listen - 0.5 * this.s.think;              // nghe/nghĩ thì chuyển động nền chậm lại
+
+    const [g, gw, gp] = this.gestureWeight(), P = WAVE_POSE, mo = this.motion;
+    const spine = bone('spine'), chest = bone('chest'), neck = bone('neck'), head = bone('head'), hips = bone('hips');
+    const hop = g === 'bounce' && !mo?.has('excited') ? Math.abs(Math.sin(gp * Math.PI * 2)) * gw : 0;   // nhún 2 nhịp (khi chưa có clip Excited)
+    // trạng thái: nghe = hơi chúi tới · nghĩ = nghiêng, nhìn lên · buồn = cúi · nghiêng đầu · nhún thì ngẩng
+    const droop = mo?.has('sad') ? 0 : this.w.sad;                          // clip Sad Idle đã cúi đầu sẵn
+    let hx = 0.035 * this.s.listen + 0.07 * droop - 0.06 * hop, hy = 0, hz = 0.04 * droop;
+    if (!(mo?.has('think'))) { hx -= 0.03 * this.s.think; hz += 0.06 * this.s.think; }
+    if (g === 'tilt' || (g === 'shy' && !mo?.has('shy'))) { hz += TILT.z * gw; hy += TILT.y * gw; hx += TILT.x * gw; }
+    if (g === 'wave') hz -= 0.06 * gw;
+    if (g === 'nod' && !mo?.has('nod')) hx += 0.13 * Math.sin(gp * Math.PI * 4) * gw;
+
+    if (mo) {
+      // Lớp 1 = chuyển động Mixamo (ui/motions); phần dưới chỉ CỘNG THÊM lên tư thế của clip
+      // ưu tiên: đang nghĩ > buồn (nghiêm túc thì không "nói chuyện tay chân") > đang nhắn > vui > rảnh
+      const moodNow = t >= this.mood.start ? this.mood.name : 'neutral';
+      const base = this.state === 'thinking' && mo.has('think') ? 'think'
+        : moodNow === 'sad' && mo.has('sad') ? 'sad'
+        : this.state === 'speaking' && mo.has('talk') ? 'talk'
+        : moodNow === 'happy' && mo.has('happy') ? 'happy' : 'idle';
+      // xương nào clip không có track thì không bị mixer ghi lại -> trả về gốc trước, kẻo phần cộng thêm dồn qua từng khung
+      for (const b of [neck, head, bone('rightUpperArm'), bone('leftUpperArm'), bone('rightLowerArm'), bone('rightHand')]) b?.quaternion.identity();
+      hips.position.y = this.hipsY;
+      mo.update(m ? dt : 0, t, base);
+      addRot(neck, hx * 0.35, hy * 0.35, hz * 0.35); addRot(head, hx * 0.65, hy * 0.65, hz * 0.65);
+      hips.position.y += 0.018 * hop;
+      addRot(bone('rightUpperArm'), 0, 0, -ARM_OUT - 0.18 * hop); addRot(bone('leftUpperArm'), 0, 0, ARM_OUT + 0.18 * hop);
+      if (g === 'wave' && !mo.has('wave')) {                               // trộn từ tư thế clip sang tư thế vẫy
+        towards(bone('rightUpperArm'), 0, P.uy, P.uz, gw);
+        towards(bone('rightLowerArm'), 0, 0, P.lz + P.swing * Math.sin(t * 8), gw);
+        towards(bone('rightHand'), P.hx, 0, 0, gw);
+      }
+    } else {
+      // Lớp 1 tự viết (khi chưa có file chuyển động): thở, dồn trọng tâm, đầu lắc nhẹ, tay thả từ tư thế chữ T
+      const br = Math.sin(t * 1.5);
+      spine.rotation.set(0.018 * br * m, 0.02 * Math.sin(t * 0.23) * m * calm, 0.02 * Math.sin(t * 0.35) * m * calm);
+      chest?.rotation.set(0.025 * Math.sin(t * 1.5 + 0.5) * m, 0, 0);
+      hx += (0.02 * Math.sin(t * 0.4) + 0.012 * Math.sin(t * 0.9)) * m * calm;
+      hy += (0.035 * Math.sin(t * 0.27) + 0.015 * Math.sin(t * 0.61)) * m * calm;
+      hz += 0.018 * Math.sin(t * 0.33) * m * calm;
+      let ruz = 1.22 + 0.012 * br * m - 0.18 * hop, luz = -1.22 - 0.012 * br * m + 0.18 * hop, rlz = 0.12, ruy = 0, rhx = 0;
+      if (g === 'wave') {
+        ruz = THREE.MathUtils.lerp(ruz, P.uz, gw); ruy = P.uy * gw;         // cánh tay chéo xuống, hơi đưa ra trước
+        rlz = THREE.MathUtils.lerp(rlz, P.lz + P.swing * Math.sin(t * 8), gw); // khuỷu gập, cẳng tay đung đưa
+        rhx = P.hx * gw;                                                    // xoay lòng bàn tay về phía anh
+      }
+      hips.position.y = this.hipsY + 0.018 * hop;
+      bone('rightUpperArm').rotation.set(0, ruy, ruz); bone('leftUpperArm').rotation.z = luz;
+      bone('rightLowerArm').rotation.z = rlz; bone('leftLowerArm').rotation.z = -0.12;
+      bone('rightHand').rotation.x = rhx;
+      neck?.rotation.set(hx * 0.35, hy * 0.35, hz * 0.35);
+      head.rotation.set(hx * 0.65, hy * 0.65, hz * 0.65);
+    }
+
+    // Ánh mắt: nhìn anh; lúc chờ thỉnh thoảng liếc; lúc nghĩ nhìn lên một bên; theo chuột nhẹ
+    if (m && this.state === 'idle' && t > this.nextSaccade) {
+      this.gazeGoal.set((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.12);
+      this.saccadeEnd = t + 0.5 + Math.random() * 0.9; this.nextSaccade = t + 2.5 + Math.random() * 4;
+    }
+    if (t > this.saccadeEnd) this.gazeGoal.set(0, 0);
+    const goalX = this.gazeGoal.x + this.pointer.x * 0.35 * m + 0.35 * this.s.think;
+    const goalY = this.gazeGoal.y + this.pointer.y * 0.2 * m + 0.28 * this.s.think;
+    this.gaze.x = approach(this.gaze.x, goalX, 10, dt); this.gaze.y = approach(this.gaze.y, goalY, 10, dt);
+    this.look.position.set(this.base.x + this.gaze.x, this.base.y + this.gaze.y, this.base.z);
+
+    if (E) {
+      // Lớp 2: biểu cảm (vào chậm, giữ lâu, ra còn chậm hơn; hết thì về nụ cười nhẹ lúc rảnh)
+      if (t > this.mood.until) this.mood = { name: 'neutral', target: 0, start: 0, until: Infinity };
+      if (t >= this.mood.start) for (const e of EMOTIONS) {
+        const goal = e === this.mood.name ? this.mood.target : (e === 'relaxed' && this.mood.name === 'neutral' ? IDLE_SMILE : 0);
+        this.w[e] = approach(this.w[e], goal, goal > this.w[e] ? 2.5 : 1, dt);
+      }
+      const sum = Object.fromEntries(FACE_MORPHS.map(n => [n, 0]));
+      for (const e of EMOTIONS) for (const n in FACE[e]) sum[n] += 1.8 * this.w[e] * FACE[e][n];   // cường độ 0.55 đã gần đủ nét
+      for (const mesh of this.faces) for (const n of FACE_MORPHS) {
+        const i = mesh.morphTargetDictionary[n];
+        if (i !== undefined) mesh.morphTargetInfluences[i] = Math.min(1, sum[n]);
+      }
+      // chớp mắt (lúc nghĩ chậm hơn)
+      if (t > this.nextBlink) { this.blinkT = 0; this.nextBlink = t + (2.5 + Math.random() * 3.5) * (1 + this.s.think * 0.6); }
+      if (this.blinkT >= 0) { this.blinkT += dt; E.setValue('blink', Math.sin(Math.min(1, this.blinkT / 0.15) * Math.PI)); if (this.blinkT > 0.15) this.blinkT = -1; }
+      // khẩu hình
+      // có giọng: hình miệng theo nguyên âm của chữ đang hiện × âm lượng thật (im lặng thì khép miệng)
+      const amp = voice.level();
+      for (const k in this.vis) { this.vis[k] = approach(this.vis[k], this.visGoal[k], 18, dt); E.setValue(k, Math.min(1, this.vis[k] * (amp ?? 1))); }
+    }
+    this.vrm.update(dt);
+  }
+}
+
+// ═════════ AvatarViewer: renderer, camera, khung hình, tải model ═════════
+const stage = document.getElementById('stage');
+const loading = document.getElementById('loading'), loadbar = document.getElementById('loadbar'), loadpct = document.getElementById('loadpct');
+function stageError(html) { document.getElementById('stage-error-text').innerHTML = html; document.getElementById('stage-error').classList.add('show'); loading.classList.remove('show'); }
+
+let renderer = null, ctrl = null, vrm = null, headY = 1.35, neckY = 1.25, waistY = 0.95;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 30);
+const camGoal = { pos: new THREE.Vector3(0, 1.3, 1.5), at: new THREE.Vector3(0, 1.2, 0) }, camAt = camGoal.at.clone();
+// ánh sáng tông lạnh như tranh mẫu: trời xanh nhạt, đất xanh đậm, đèn chính trắng ngà, viền sáng xanh phía sau
+scene.add(new THREE.HemisphereLight(0xe3ecff, 0x1b2a6b, 1.5));
+const key = new THREE.DirectionalLight(0xfff8fb, 1.35); key.position.set(1, 2, 2.5); scene.add(key);
+const rim = new THREE.DirectionalLight(0x8fb4ff, 1.4); rim.position.set(-2, 1.5, -1.5); scene.add(rim);
+const rim2 = new THREE.DirectionalLight(0xb8ccff, 0.8); rim2.position.set(2, 1.2, -1.5); scene.add(rim2);
+const lookTarget = new THREE.Object3D(); scene.add(lookTarget);
+
+function frameFor(kind) {
+  // khung = [đỉnh, đáy, bề ngang] cần thấy (mét, tính từ xương đầu); lùi camera cho vừa cả cao lẫn ngang
+  // nửa người = đỉnh đầu tới eo (xương spine), cận mặt = đầu + vai; model cao/thấp thế nào cũng vừa
+  const y = headY, top = y + 0.27, [bottom, width] = { face: [neckY - 0.1, 0.42], full: [-0.04, 0.8] }[kind] ?? [waistY - 0.04, 0.62];
+  const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), cy = (top + bottom) / 2;
+  const dist = Math.max((top - bottom) / 2 / tan, width / 2 / (tan * camera.aspect)) * 1.05;
+  return { pos: [0, cy + 0.02, dist], at: [0, cy, 0] };
+}
+function applyFrame(instant) {
+  const f = frameFor(settings.frame);
+  camGoal.pos.set(...f.pos); camGoal.at.set(...f.at);
+  if (instant || settings.reduce) { camera.position.copy(camGoal.pos); camAt.copy(camGoal.at); }
+}
+function resize() {
+  if (!renderer) return;
+  const { clientWidth: w, clientHeight: h } = stage;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  applyFrame();                                                            // đổi tỷ lệ khung thì canh lại camera
+}
+
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));                    // trần 2 (skill: threejs pixel ratio)
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  stage.prepend(renderer.domElement);
+  new ResizeObserver(resize).observe(stage);
+} catch (e) {
+  stageError('<b>Máy không chạy được 3D (WebGL)</b>Vẫn trò chuyện được ở khung bên phải.');
+}
+
+if (renderer) {
+  loading.classList.add('show');
+  new GLTFLoader().register(p => new VRMLoaderPlugin(p)).load('/ui/ellie.vrm', gltf => {
+    vrm = gltf.userData.vrm;
+    VRMUtils.removeUnnecessaryVertices(gltf.scene);
+    VRMUtils.combineSkeletons?.(gltf.scene);
+    VRMUtils.rotateVRM0(vrm);
+    // ren/khăn voan dùng texture cắt nền (alphaTest): khử răng cưa bằng MSAA, nếu không sẽ vỡ thành hạt khi nhìn xa
+    // vải mỏng (khăn voan) thì đổi hẳn sang trong suốt mềm: lỗ ren nhỏ hơn điểm ảnh, cắt nền kiểu nào cũng lấm tấm
+    vrm.scene.traverse(o => {
+      for (const mt of [].concat(o.material ?? [])) {
+        if (SHEER_MATERIALS.test(mt.name)) Object.assign(mt, { alphaTest: 0, transparent: true, depthWrite: false, needsUpdate: true });
+        else if (mt.alphaTest > 0) mt.alphaToCoverage = true;
+      }
+    });
+    scene.add(vrm.scene);
+    const boneY = (n, d) => { const b = vrm.humanoid.getNormalizedBoneNode(n); return b ? b.getWorldPosition(new THREE.Vector3()).y : d; };
+    headY = boneY('head', headY); neckY = boneY('neck', headY - 0.06); waistY = boneY('spine', headY * 0.68);
+    lookTarget.position.set(0, headY, 1.2);
+    if (vrm.lookAt) vrm.lookAt.target = lookTarget;
+    ctrl = new AnimationController(vrm, lookTarget);
+    ctrl.reduce = settings.reduce;
+    const q = new URLSearchParams(location.search);
+    if (GESTURES.includes(q.get('hold'))) ctrl.hold = q.get('hold');
+    if (q.has('state')) ctrl.setState(q.get('state'));                    // ?state=thinking: giữ trạng thái để chụp
+    if (EMOTIONS.includes(q.get('mood'))) { ctrl.t = 0; ctrl.react({ emotion: q.get('mood'), intensity: Number(q.get('k')) || 0.7 }); ctrl.mood.until = Infinity; }
+    applyFrame(true);
+    loading.classList.remove('show');
+    const fbx = new FBXLoader();
+    Promise.allSettled(Object.entries(MOTION_FILES).map(([n, f]) => fbx.loadAsync('/ui/motions/' + f).then(a => [n, mixamoClip(a, vrm, HEAD_KEEP[n] ?? HEAD_KEEP_DEFAULT)])))
+      .then(rs => {
+        const clips = Object.fromEntries(rs.filter(r => r.status === 'fulfilled').map(r => r.value));
+        if (clips.idle) ctrl.motion = new Motion(vrm, clips);
+        console.info('Ellie motions:', Object.keys(clips).join(', ') || 'không có (dùng chuyển động tự viết)');
+      });
+    if (!q.has('mood') && !q.has('hold') && !q.has('state')) setTimeout(() => ctrl.react({ emotion: 'happy', intensity: 0.35, gesture: 'wave' }), 600);   // chào khi mở trang
+  }, xhr => {
+    if (xhr.total) { const p = Math.round(100 * xhr.loaded / xhr.total); loadbar.style.width = p + '%'; loadpct.textContent = p + '%'; }
+  }, () => stageError('<b>Chưa có nhân vật Ellie</b>Thiết kế trong VRoid Studio, chọn <i>Export → VRM</i>,<br>lưu thành <code>ui/ellie.vrm</code> rồi tải lại trang.'));
+}
+
+const clock = new THREE.Clock();
+function loop() {
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;   // kẹp dt: quay lại tab không bị giật
+  camera.position.lerp(camGoal.pos, Math.min(1, dt * 4)); camAt.lerp(camGoal.at, Math.min(1, dt * 4)); camera.lookAt(camAt);
+  if (ctrl) ctrl.update(dt, t);
+  renderer.render(scene, camera);
+}
+function setLoop() {                                                       // dừng vẽ khi tab ẩn hoặc chỉ chat (skill: pause on hidden)
+  if (!renderer) return;
+  const run = !document.hidden && !settings.chatOnly;
+  renderer.setAnimationLoop(run ? loop : null);
+  if (run) clock.getDelta();
+}
+document.addEventListener('visibilitychange', setLoop);
+addEventListener('pointermove', e => {
+  if (!ctrl) return;
+  const r = stage.getBoundingClientRect();
+  ctrl.pointer.set(THREE.MathUtils.clamp((e.clientX - r.left) / r.width - 0.5, -0.6, 0.6),
+                   -THREE.MathUtils.clamp((e.clientY - r.top) / r.height - 0.5, -0.6, 0.6));
+});
+
+// ═════════ ChatController ═════════
+const log = document.getElementById('log'), form = document.getElementById('form');
+const input = document.getElementById('input'), send = document.getElementById('send'), statusEl = document.getElementById('status');
+const STATUS = { idle: 'Đang ở đây', listening: 'Đang nghe anh…', thinking: 'Đang nghĩ…', speaking: 'Đang nhắn…' };
+function setState(s) { statusEl.dataset.state = s; statusEl.textContent = STATUS[s]; ctrl?.setState(s); }
+const ICON = id => `<svg class="i" aria-hidden="true"><use href="#${id}"/></svg>`;
+
+function add(cls, text) {
+  const d = document.createElement('div'); d.className = cls; d.textContent = text;
+  log.append(d); log.scrollTop = log.scrollHeight; return d;
+}
+function addNote(text) { const d = add('note', ''); d.innerHTML = ICON('i-pin'); d.append(' Em nhớ: ' + text); }
+function addNotes(res) {
+  for (const n of res.notes || []) addNote(n);
+  for (const m of res.asks || []) {
+    const d = add('ask', `Em lưu điều này nha? "${m.text}"`);
+    const row = document.createElement('div'); row.className = 'row';
+    const yes = Object.assign(document.createElement('button'), { className: 'chip', type: 'button', textContent: 'Lưu' });
+    const no = Object.assign(document.createElement('button'), { className: 'chip', type: 'button', textContent: 'Đừng lưu' });
+    yes.onclick = async () => { await api('/api/remember', m); d.replaceWith(Object.assign(document.createElement('div'), { className: 'sys', textContent: 'Đã lưu.' })); addNote(m.text); };
+    no.onclick = () => { d.textContent = 'Em không lưu điều đó.'; d.className = 'sys'; };
+    row.append(yes, no); d.append(row);
+  }
+}
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+// tách câu để đọc nối tiếp: câu đầu có tiếng sớm, câu sau được tạo trong lúc câu trước đang phát
+function splitSpeech(text) {
+  const bits = text.match(/[^.!?…\n]*[.!?…\n]+\s*|[^.!?…\n]+$/g) || [text], out = [];
+  for (const b of bits) {
+    if (out.length && (out.at(-1).length < 25 || b.trim().length < 12)) out[out.length - 1] += b;   // gộp mẩu ngắn ("dạ.", "=))")
+    else out.push(b);
+  }
+  return out.join('') === text ? out : [text];
+}
+async function typeChunk(el, prefix, part, audio) {                         // hiện dần một câu, chạy vừa đúng thời lượng câu nói
+  const fast = settings.reduce && !audio, step = fast ? part.length : Math.max(1, Math.round(part.length / 60));
+  const tick = audio ? Math.max(15, 1000 * audio.duration / Math.ceil(part.length / step)) : 34;
+  if (audio) voice.play(audio);
+  for (let i = 0; i < part.length; i += step) {
+    el.textContent = prefix + part.slice(0, i + step); ctrl?.speak(part[Math.min(i + step, part.length) - 1]);
+    log.scrollTop = log.scrollHeight;
+    if (!fast) await new Promise(r => setTimeout(r, tick));
+  }
+  if (audio) await voice.done(audio);
+}
+async function typeOut(el, parts, first) {                                  // parts: các câu; first: giọng câu đầu (đã tải sẵn) hoặc null
+  setState('speaking');
+  let shown = '', next = Promise.resolve(first);
+  for (let i = 0; i < parts.length; i++) {
+    const audio = await next;
+    next = i + 1 < parts.length ? voice.load(parts[i + 1]) : null;
+    await typeChunk(el, shown, parts[i], audio); shown += parts[i];
+  }
+  el.textContent = shown; ctrl?.quiet(); setState('idle');
+}
+
+// ═════════ Giọng nói: /api/tts trả mp3; WebAudio đo âm lượng để mấp máy môi ═════════
+const voice = {
+  ctx: null, an: null, buf: null, cur: null, on: false,
+  unlock() {                                                                // trình duyệt chỉ cho phát tiếng sau khi anh bấm/gõ
+    if (this.ctx) return this.ctx.resume();
+    try {
+      this.ctx = new AudioContext(); this.an = this.ctx.createAnalyser(); this.an.fftSize = 512;
+      this.buf = new Float32Array(this.an.fftSize); this.an.connect(this.ctx.destination);
+    } catch { this.ctx = null; }
+  },
+  async load(text) {                                                        // trả <audio> đã sẵn sàng, hoặc null (tắt / lỗi / mất mạng)
+    if (!this.on || !settings.voice) return null;
+    try {
+      const r = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voice: settings.voiceName }),
+                              signal: AbortSignal.timeout(10000) });  // quá lâu: thôi đọc, hiện chữ ngay
+      if (r.status !== 200) return null;
+      const a = new Audio(URL.createObjectURL(await r.blob()));
+      await new Promise((ok, bad) => { a.onloadedmetadata = ok; a.onerror = bad; });
+      return a;
+    } catch { return null; }
+  },
+  play(a) {
+    this.stop(); this.cur = a;
+    if (this.ctx) this.ctx.createMediaElementSource(a).connect(this.an);
+    a.play().catch(() => {});
+  },
+  done(a) { return a.ended || a.paused && a.currentTime > 0 ? Promise.resolve() : new Promise(r => { a.onended = r; a.onpause = r; }); },
+  stop() { if (this.cur) { this.cur.pause(); URL.revokeObjectURL(this.cur.src); this.cur = null; } },
+  level() {                                                                 // 0..1, hoặc undefined khi không có tiếng đang phát
+    if (!this.cur || this.cur.paused || !this.an) return undefined;
+    this.an.getFloatTimeDomainData(this.buf);
+    let s = 0; for (const x of this.buf) s += x * x;
+    return Math.min(1, Math.sqrt(s / this.buf.length) * 6);
+  },
+};
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  const msg = input.value.trim(); if (!msg) return;
+  input.value = ''; input.style.height = '';
+  add(msg.startsWith('/') ? 'sys' : 'msg me', msg);
+  voice.unlock(); voice.stop();
+  send.disabled = true; setState('thinking');
+  const typing = add('typing', ''); typing.innerHTML = '<i></i><i></i><i></i>'; typing.setAttribute('role', 'status'); typing.setAttribute('aria-label', 'Ellie đang nhắn');
+  try {
+    const res = await api('/api/chat', { msg });
+    if (res.system) { typing.remove(); add('sys', res.system); setState('idle'); }
+    if (res.reply) {
+      const parts = splitSpeech(res.reply), first = await voice.load(parts[0]);   // câu đầu ~1 s; lỗi thì nhắn chữ như cũ
+      typing.remove(); ctrl?.react(res.react); await typeOut(add('msg her', ''), parts, first);
+    }
+    addNotes(res);
+  } catch (err) {
+    typing.remove(); setState('idle'); add('sys', 'Lỗi: ' + err.message + '\n(Ollama đã bật chưa?)');
+  }
+  send.disabled = false; input.focus();
+};
+input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+input.addEventListener('input', () => {
+  input.style.height = ''; input.style.height = Math.min(input.scrollHeight, 140) + 'px';
+  if (!send.disabled) setState(input.value.trim() ? 'listening' : 'idle');
+});
+input.addEventListener('blur', () => { if (!send.disabled && statusEl.dataset.state === 'listening') setState('idle'); });
+
+async function goodbye() {
+  ctrl?.react({ emotion: 'happy', intensity: 0.4, gesture: 'wave' });
+  add('sys', 'Ellie đang ghi nhớ cuộc trò chuyện…');
+  try { const res = await api('/api/end', {}); addNotes(res); if (!(res.notes || []).length && !(res.asks || []).length) add('sys', 'Không có gì mới để nhớ.'); }
+  catch (err) { add('sys', 'Lỗi: ' + err.message); }
+}
+document.getElementById('btn-bye').onclick = goodbye;
+document.getElementById('lnk-clear').onclick = async () => {
+  if (!confirm('Xoá toàn bộ lịch sử trò chuyện? (Ký ức vẫn giữ.)')) return;
+  const res = await api('/api/chat', { msg: '/reset' }); log.textContent = ''; add('sys', res.system);
+};
+
+// ═════════ MemoryManager (bảng ký ức) ═════════
+const memdlg = document.getElementById('memdlg'), memlist = document.getElementById('memlist');
+async function loadMems() {
+  const { memories, paused } = await api('/api/memories');
+  const bp = document.getElementById('btn-pause');
+  bp.textContent = paused ? 'Bật ghi nhớ' : 'Tạm tắt ghi nhớ';
+  bp.onclick = async () => { await api('/api/chat', { msg: paused ? '/resume' : '/pause' }); loadMems(); };
+  memlist.textContent = '';
+  if (!memories.length) { memlist.innerHTML = '<p class="sys">Ellie chưa nhớ gì. Cứ trò chuyện, cuối buổi bấm "Tạm biệt".</p>'; return; }
+  for (const m of memories) {
+    const row = document.createElement('div'); row.className = 'mem';
+    const txt = document.createElement('div'); txt.textContent = m.text;
+    const meta = document.createElement('small');
+    meta.textContent = `#${m.id} · ${m.created}${m.kind === 'tam_thoi' ? ' · tạm thời, hết hạn ' + m.expires : ''}${m.sensitive ? ' · nhạy cảm' : ''}${m.quote ? ' · "' + m.quote + '"' : ''}`;
+    const acts = document.createElement('div'); acts.className = 'acts';
+    const ed = Object.assign(document.createElement('button'), { className: 'chip', type: 'button', textContent: 'Sửa' });
+    ed.onclick = async () => { const v = prompt('Sửa ký ức:', m.text); if (v && v.trim()) { await api('/api/chat', { msg: `/edit ${m.id} ${v.trim()}` }); loadMems(); } };
+    const del = Object.assign(document.createElement('button'), { className: 'chip danger', type: 'button', textContent: 'Xoá' });
+    del.onclick = async () => { if (confirm('Xoá hẳn ký ức này?')) { await api('/api/chat', { msg: `/forget ${m.id}` }); loadMems(); } };
+    acts.append(ed, del); row.append(txt, acts, meta); memlist.append(row);
+  }
+}
+const openMem = () => { loadMems(); memdlg.showModal(); };
+document.getElementById('btn-mem').onclick = openMem; document.getElementById('lnk-mem').onclick = openMem;
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+
+// ═════════ Tùy chỉnh + thanh chia khung ═════════
+const setdlg = document.getElementById('setdlg'), splitter = document.getElementById('splitter');
+const optVoice = document.getElementById('opt-voice'), optReduce = document.getElementById('opt-reduce'), optWidth = document.getElementById('opt-width'), optChat = document.getElementById('opt-chatonly');
+function setWidth(p, persist = true) {
+  p = Math.round(Math.max(35, Math.min(75, p))); settings.width = p;
+  document.body.style.setProperty('--avatar-w', p + '%'); splitter.setAttribute('aria-valuenow', p); optWidth.value = p;
+  if (persist) save();
+}
+function applySettings() {
+  setWidth(settings.width, false);
+  optReduce.checked = settings.reduce; optChat.checked = settings.chatOnly; optVoice.checked = settings.voice;
+  for (const r of document.querySelectorAll('input[name=frame]')) r.checked = r.value === settings.frame;
+  document.body.classList.toggle('chat-only', settings.chatOnly);
+  document.body.classList.toggle('still', settings.reduce);              // bướm đứng yên khi giảm chuyển động
+  if (ctrl) ctrl.reduce = settings.reduce;
+  applyFrame(); setLoop(); requestAnimationFrame(resize);
+}
+optReduce.onchange = () => { settings.reduce = optReduce.checked; save(); applySettings(); };
+optChat.onchange = () => { settings.chatOnly = optChat.checked; save(); applySettings(); };
+optVoice.onchange = () => { settings.voice = optVoice.checked; save(); if (!settings.voice) voice.stop(); };
+optWidth.oninput = () => setWidth(+optWidth.value);
+for (const r of document.querySelectorAll('input[name=frame]')) r.onchange = () => { settings.frame = r.value; save(); applySettings(); };
+const openSet = () => setdlg.showModal();
+document.getElementById('preview').onclick = e => {                       // đóng bảng để thấy Ellie rồi diễn thử
+  const b = e.target.closest('button'); if (!b || !ctrl) return;
+  setdlg.close();
+  setTimeout(() => {
+    if (b.dataset.g) ctrl.react({ emotion: 'happy', intensity: 0.3, gesture: b.dataset.g });
+    if (b.dataset.e) ctrl.react({ emotion: b.dataset.e, intensity: 0.7 });
+    if (b.dataset.s) { setState(b.dataset.s); setTimeout(() => setState('idle'), 3000); }
+  }, 250);
+};
+document.getElementById('btn-set').onclick = openSet; document.getElementById('lnk-set').onclick = openSet;
+
+splitter.addEventListener('pointerdown', e => { splitter.setPointerCapture(e.pointerId); splitter.classList.add('dragging'); });
+splitter.addEventListener('pointermove', e => {
+  if (!splitter.hasPointerCapture(e.pointerId)) return;
+  const pad = 16, w = innerWidth - 2 * pad; setWidth(100 * (e.clientX - pad) / w, false);
+});
+splitter.addEventListener('pointerup', e => { splitter.releasePointerCapture(e.pointerId); splitter.classList.remove('dragging'); save(); });
+splitter.addEventListener('dblclick', () => setWidth(60));
+splitter.addEventListener('keydown', e => {                                // thay thế cho kéo chuột (WCAG 2.2 dragging movements)
+  const step = { ArrowLeft: -2, ArrowRight: 2, Home: -100, End: 100 }[e.key];
+  if (step === undefined) return;
+  e.preventDefault(); setWidth(settings.width + step);
+});
+
+// ═════════ Khởi động: lịch sử trò chuyện đã lưu ═════════
+applySettings();
+api('/api/state').then(s => {
+  voice.on = !!s.tts; document.getElementById('voice-row').hidden = !s.tts;   // server chưa cài thư viện giọng nói thì ẩn mục này
+  document.getElementById('voice-note').textContent = s.tts === 'vieneu'
+    ? 'Giọng VieNeu-TTS chạy ngay trên máy (CPU), không gửi gì ra ngoài.'
+    : 'Giọng HoaiMy của Microsoft: câu trả lời của Ellie được gửi lên dịch vụ đọc của Microsoft (cần mạng).';
+  const pick = document.getElementById('opt-voice-name');
+  if (s.voices?.length) {                                                // VieNeu: chọn trong 25 giọng mẫu
+    for (const v of s.voices) pick.add(new Option(v.label, v.id));
+    pick.value = s.voices.some(v => v.id === settings.voiceName) ? settings.voiceName : s.voice;
+    pick.onchange = () => { settings.voiceName = pick.value; save(); };
+    document.getElementById('voice-pick-row').hidden = false;
+  }
+  for (const m of s.history) add(m.role === 'user' ? 'msg me' : 'msg her', m.content);
+  if (!s.history.length) add('msg her', 'Anh tới rồi nè. Hôm nay của anh thế nào?');   // chỉ để chào, không gửi cho model
+}).catch(() => add('sys', 'Không kết nối được server.'));
+input.focus();
+</script>
+</body>
+</html>
