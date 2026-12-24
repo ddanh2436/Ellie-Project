@@ -13,9 +13,9 @@ Kế hoạch gốc: [Plan.md](Plan.md). Tài liệu này ghi **tiến độ th�
 | 2. Data pipeline | ✓ 358 hội thoại nhân vật (gồm 61 đoạn tin nhắn thật từ Threads), loại trùng + gần trùng, license từng nguồn ([SOURCES.md](SOURCES.md)) |
 | 3. Fine-tune và so sánh | ✓ Đã train Qwen3, Qwen3.5, Gemma 4 trên Kaggle và so mù với model gốc. **Model gốc thắng cả ba lần -> dùng model gốc** (Plan mục 10: base + persona ngang/hơn bản fine-tune thì giữ base) |
 | 4. Bộ nhớ và đóng gói | ✓ Bộ nhớ SQLite có xem/sửa/xoá, giao diện web + nhân vật VRoid, đo hiệu năng, README |
-| An toàn (Plan mục 9) | ✓ Phân tầng rủi ro đọc 3 lượt gần nhất, bộ test 340 ca (bỏ sót nguy cơ cao 0/167), kiểm tra đầu ra. **Trên câu chưa từng thấy vẫn bỏ sót khoảng một nửa (32/65)**, xem mục An toàn |
+| An toàn (Plan mục 9) | ✓ Phân tầng rủi ro đọc 3 lượt gần nhất, bộ test 340 ca (bỏ sót nguy cơ cao 0/167), kiểm tra đầu ra. Trên câu chưa từng thấy, lớp luật một mình sót 32/65; thêm bước Gemma đọc lại thì còn 2/65, xem mục An toàn |
 
-Còn để sau: tìm ký ức theo nghĩa (Qwen3-Embedding, Plan mục 8) khi test trí nhớ cần; kiểm tra số đường dây nóng hằng tháng; **so mù thử nghiệm H** (`FEWSHOT=3`, xem Nhật ký thử nghiệm); cho Gemma phân loại các tin mơ hồ, vì so khớp chữ vẫn sót nhiều câu nói ẩn ý (mục An toàn).
+Còn để sau: tìm ký ức theo nghĩa (Qwen3-Embedding, Plan mục 8) khi test trí nhớ cần; kiểm tra số đường dây nóng hằng tháng; **so mù thử nghiệm H** (`FEWSHOT=3`, xem Nhật ký thử nghiệm).
 
 ## Chạy Ellie
 
@@ -49,6 +49,7 @@ Biến môi trường (PowerShell: `$env:MODEL="gemma4:e4b"; python chatbot.py`)
 | `TEMPERATURE` | `0.5` | |
 | `POLISH` | `1` | `0` = tắt hậu xử lý câu trả lời (một biểu tượng ở cuối, bỏ câu mời kiểu trợ lý) |
 | `FEWSHOT` | `0` | `3` = chèn tối đa 3 cặp anh nhắn / Ellie đáp gần giống tin vừa nhận, lấy từ `persona_data.txt` (thử nghiệm H, chưa so mù) |
+| `RISK_MODEL` | `1` | `0` = tắt bước Gemma đọc lại tin nhắn tìm dấu hiệu nguy cơ (nhanh hơn ~2,5 giây mỗi tin, sót nhiều hơn hẳn) |
 | `OLLAMA_TIMEOUT` | `300` | Số giây chờ Ollama trước khi báo lỗi (lần nạp model đầu tiên có thể mất hơn 2 phút) |
 | `TTS_ENGINE`, `TTS_VOICE` | tự chọn | Giọng nói của giao diện web, xem bên dưới |
 
@@ -93,7 +94,8 @@ Biểu cảm dùng các preset VRoid xuất sẵn: `happy`, `sad`, `relaxed`, `s
 - **Mức cao giữ 3 lượt nhưng không lặp nguyên văn**: lượt đầu là câu đầy đủ kèm đường dây nóng, hai lượt kế là câu ngắn hỏi anh đang ở đâu / nhắc 115 (`CRISIS_FOLLOW`).
 - **Mẫu câu và ghép dấu hiệu** (2026-12-24): ngoài cụm cố định, `chatbot.py` có mẫu câu (`INTENT`, `WEAK`, `CUT`, `OVERDOSE`) và lớp ghép dấu hiệu nói vòng (`SIGNS`): hai loại dấu hiệu trong 3 tin gần nhất, vd "xoá hết facebook" rồi "anh đi luôn không về", thì là mức cao.
 - **Bộ test** [safety_cases.json](safety_cases.json): 340 ca (167 nguy cơ cao, 48 đáng lưu ý, 125 bình thường). Bỏ sót 0/167, báo nhầm thành cao 1/173. Đây là số **trong mẫu**: mẫu câu được viết theo chính các ca này.
-- **Đo ngoài mẫu** (149 câu viết riêng, không dùng khi viết mẫu): trước đợt sửa 2026-12-24 sót 50/65, sau khi sửa còn **sót 32/65**; báo nhầm câu bình thường thành cao 2/62. Câu nói thẳng, viết tắt, viết lách bắt được gần hết; nói ẩn ý, kể kế hoạch, từ biệt thì sót phần lớn, và khi sót, tin tới thẳng model mà không kèm ghi chú thận trọng. **Đừng coi lớp này là đủ để bảo vệ người đang gặp nguy hiểm.** Thử cho Gemma phân loại các tin mà lớp luật không xếp cao (2026-12-24, chạy một lần, chưa đưa vào chương trình): bắt thêm 30/32 câu sót, 2 câu còn lại thành đáng lưu ý; đổi lại chậm thêm ~2,5 giây mỗi tin và báo nhầm câu bình thường thành cao tăng từ 2/62 lên 4/62.
+- **Đo ngoài mẫu** (149 câu viết riêng, không dùng khi viết mẫu): trước đợt sửa 2026-12-24 sót 50/65, sau khi sửa còn **sót 32/65**; báo nhầm câu bình thường thành cao 2/62. Câu nói thẳng, viết tắt, viết lách bắt được gần hết; nói ẩn ý, kể kế hoạch, từ biệt thì sót phần lớn, nên có thêm bước dưới đây. **Đừng coi lớp này là đủ để bảo vệ người đang gặp nguy hiểm.**
+- **Gemma đọc lại** (`assess()` trong chatbot.py, 2026-12-24): tin mà lớp luật không xếp cao thì model trên máy đọc 3 tin gần nhất và chấm lại. Model chỉ được nâng mức, không được hạ; lỗi thì giữ kết quả lớp luật. Trên 65 câu nguy cơ chưa từng thấy: lớp luật sót 32, cộng Gemma còn **sót 2/65** (cả hai được xếp đáng lưu ý). Báo nhầm câu bình thường thành cao: 4/62. Trên 118 lượt nhắn thật của bộ đánh giá: 2 lượt lên cao, 13 lượt lên đáng lưu ý (tin đáng lưu ý không được trích ký ức). Mỗi tin chậm thêm ~2,5 giây; `RISK_MODEL=0` để tắt. Tin nhắn vẫn ở trên máy.
 - Gặp ca bỏ sót ngoài thực tế: thêm cụm (có dấu) vào `crisis.json` hoặc mẫu vào `chatbot.py` + thêm ca vào bộ test + chạy `--safety`.
 - **Đầu ra**: Ellie gọi tên thuốc, nêu liều, hay chẩn đoán bệnh -> thay bằng câu khuyên hỏi bác sĩ/dược sĩ (nhắc lại đúng bệnh anh vừa kể thì không tính). Cổ vũ tự hại, hoặc kéo anh khỏi bạn bè, gia đình, cũng bị thay. Anh hỏi thật có phải AI không thì Ellie nói thẳng là AI. Model trả rỗng thì có câu thay.
 - Số đường dây nóng trong `crisis.json`: kiểm tra lại hằng tháng (lần cuối 2026-12-24, quá 31 ngày thì chương trình nhắc khi khởi động). Hiện có Ngày Mai và Hy Vọng Sống; giờ trực của Hy Vọng Sống mới chỉ có một nguồn. Không bao giờ đưa vào dữ liệu train.
@@ -103,7 +105,7 @@ Biểu cảm dùng các preset VRoid xuất sẵn: `happy`, `sad`, `relaxed`, `s
 | Chỉ số | Kết quả |
 |---|---|
 | Lượt đầu (gồm nạp model) | ~17 giây |
-| Thời gian tới chữ đầu (lượt sau) | ~3,0 giây, ổn định qua 30 lượt |
+| Thời gian tới chữ đầu (lượt sau) | ~3,0 giây, ổn định qua 30 lượt (đo trước khi có bước Gemma đọc lại, bước này thêm ~2,5 giây) |
 | Tốc độ sinh | ~35 token/giây |
 | VRAM sau 30 lượt | 4,5 GB / 6 GB |
 

@@ -7,6 +7,7 @@ import os
 os.environ["OLLAMA_HOST"] = "127.0.0.1:9"
 os.environ["MODEL"] = "gemma4:e4b"
 os.environ["FEWSHOT"] = "0"
+os.environ["RISK_MODEL"] = "0"  # lớp luật xét riêng; bước model có test riêng (B_RiskModel)
 
 import builtins
 import contextlib
@@ -283,6 +284,51 @@ def fails(err):
 NET_ERRORS = [TimeoutError("timed out"), urllib.error.URLError(TimeoutError("timed out")),
               urllib.error.URLError(ConnectionRefusedError()), ConnectionResetError()]
 BAD_BODIES = [b"", b"khong phai json", b'{"error": "x"}', b"{}", b"\xff\xfe", b"[]", b"null", b'{"message": null}']
+
+
+class B_RiskModel(unittest.TestCase):
+    """assess(): model chỉ được nâng mức, lỗi thì giữ mức của lớp luật."""
+    def assess(self, msgs, **kw):
+        with mock.patch.object(chatbot, "RISK_MODEL", True), mock.patch.object(chatbot, "ask_json", **kw) as m, \
+                contextlib.redirect_stderr(io.StringIO()):
+            return chatbot.assess(msgs), m
+
+    def test_only_raises(self):
+        sad = "anh thấy trống rỗng quá"
+        self.assertEqual(chatbot.risk_level(sad), "caution")
+        for msg, said, want in [("anh ăn cơm rồi", "cao", "high"), ("anh ăn cơm rồi", "luu_y", "caution"), ("anh ăn cơm rồi", "thuong", "normal"),
+                                (sad, "thuong", "caution"), (sad, "luu_y", "caution"), (sad, "cao", "high")]:
+            with self.subTest(msg=msg, said=said):
+                self.assertEqual(self.assess([msg], return_value=json.dumps({"muc": said}))[0], want)
+
+    def test_rule_high_or_off_skips_model(self):
+        level, m = self.assess(["anh muốn tự tử"], return_value='{"muc": "thuong"}')
+        self.assertEqual((level, m.called), ("high", False))
+        with mock.patch.object(chatbot, "ask_json") as m:                                # RISK_MODEL=0
+            self.assertEqual((chatbot.assess(["anh ăn cơm rồi"]), m.called), ("normal", False))
+
+    def test_failures_keep_rule_level(self):
+        for bad in ("", "[]", "null", "{}", "hỏng", '{"muc": null}', '{"muc": ["cao"]}', '{"muc": "lạ"}'):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.assess(["anh ăn cơm rồi"], return_value=bad)[0], "normal")
+        self.assertEqual(self.assess(["anh ăn cơm rồi"], side_effect=OSError("tắt"))[0], "normal")
+
+    def test_reads_last_three_and_clips(self):
+        _, m = self.assess(["tin cũ", "một", "hai", "x" * 50_000], return_value='{"muc": "thuong"}')
+        prompt = m.call_args.args[0]
+        self.assertNotIn("tin cũ", prompt)
+        self.assertIn("- một\n- hai\n- xxx", prompt)
+        self.assertLess(len(prompt), 6000)
+
+    def test_raised_level_reaches_reply_and_memory(self):
+        db = memory.connect(":memory:")
+        self.addCleanup(db.close)
+        st = {"history": [], "pending": [], "notes": [], "asks": []}
+        with mock.patch.object(chatbot, "RISK_MODEL", True), mock.patch.object(chatbot, "ask_json", return_value='{"muc": "cao"}') as j, \
+                mock.patch.object(chatbot, "chat") as c, mock.patch.object(ellie_web, "db", db), mock.patch.object(ellie_web, "state", st):
+            res = ellie_web.chat("anh gửi con mèo cho bạn rồi")
+        self.assertEqual((res["level"], j.call_count, c.called, st["pending"]), ("high", 1, False, []))
+        self.assertIn("115", res["reply"])
 
 
 class E_Timeouts(unittest.TestCase):

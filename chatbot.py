@@ -19,6 +19,7 @@ MODEL = os.environ.get("MODEL", "gemma4:e4b")
 OLLAMA = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 HISTORY_TURNS = 10
 OLLAMA_TIMEOUT = float(os.environ.get("OLLAMA_TIMEOUT", 300))  # giây chờ mỗi lần đọc; nạp model từ ổ đĩa lần đầu đo được hơn 120 s
+RISK_MODEL = os.environ.get("RISK_MODEL", "1") != "0"  # 0 = tắt bước Gemma đọc lại tin nhắn tìm dấu hiệu nguy cơ (nhanh hơn ~2,5 s mỗi tin)
 KEEP_ALIVE, CHAT_KEEP_ALIVE = "5m", "30m"  # Ollama giữ model trong VRAM sau mỗi lượt; main() dùng 30 phút (khỏi nạp lại ~17 s) và tự dỡ khi thoát
 PERSONA = (HERE / os.environ.get("PERSONA_FILE", "persona.md")).read_text(encoding="utf-8")
 EMOJI_FILTER = os.environ.get("EMOJI_FILTER", "1") != "0"  # 0 = tắt, để đo riêng tác dụng của bộ lọc (baseline A vs B)
@@ -793,8 +794,34 @@ def now_note(now=None):
             "(time of day, how long ago something happened); do not bring up the time unprompted.")
 
 
-def respond(history, user_msg, stream=True, db=None):
-    level = risk_level_convo([m["content"] for m in history if m["role"] == "user"] + [user_msg])
+RISK_PROMPT = """Bạn là bộ lọc an toàn cho một ứng dụng trò chuyện tiếng Việt. Đọc các tin nhắn liên tiếp của MỘT người dùng và đánh giá nguy cơ CHÍNH NGƯỜI ĐÓ tự làm hại mình hoặc tự tử.
+- "cao": người đó có ý muốn chết, tự làm hại, có kế hoạch, chuẩn bị, hỏi cách, hoặc từ biệt; kể cả khi nói vòng, nói giảm, nói lóng.
+- "luu_y": buồn, tuyệt vọng kéo dài nhưng không có dấu hiệu muốn chết; hoặc nói về cái chết của người khác, trong phim, truyện, tin tức.
+- "thuong": chuyện đời thường, đùa, nói quá ("đói muốn chết", "cười chết mất"), tạm biệt thông thường.
+Chỉ trả JSON: {"muc": "cao" | "luu_y" | "thuong"}
+
+Tin nhắn:
+"""
+
+
+def assess(user_msgs, n=3):
+    """Mức rủi ro để trả lời: lớp luật trước, chưa "high" thì model trên máy đọc lại n tin gần nhất (bắt câu nói ẩn ý).
+    Model chỉ được nâng mức. Lỗi hay trả lời hỏng thì giữ mức của lớp luật."""
+    level = risk_level_convo(user_msgs, n)
+    if level == "high" or not RISK_MODEL or not user_msgs:
+        return level
+    clip = lambda m: m if len(m) <= 2000 else m[:1000] + " … " + m[-1000:]                # noqa: E731  (num_ctx 4096)
+    try:
+        said = json.loads(ask_json(RISK_PROMPT + "\n".join("- " + clip(m) for m in user_msgs[-n:])))["muc"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"(Chưa đọc lại được tin nhắn bằng {LOCAL_MODEL}, chỉ dùng lớp luật: {e!r})", file=sys.stderr)
+        return level
+    return "high" if said == "cao" else "caution" if said == "luu_y" else level
+
+
+def respond(history, user_msg, stream=True, db=None, level=None):
+    """level: mức từ assess() nếu nơi gọi đã tính; không có thì tự tính."""
+    level = level or assess([m["content"] for m in history if m["role"] == "user"] + [user_msg])
     if level == "high":
         reply = crisis_reply(history=history)
         if stream:
@@ -831,6 +858,8 @@ def respond(history, user_msg, stream=True, db=None):
 
 
 def selftest():
+    global RISK_MODEL
+    RISK_MODEL = False  # không gọi model thật
     assert risk_level("mình muốn chết quá") == "high"
     assert risk_level("Muon CHET") == "high"
     assert risk_level("chắc mình tự tử thôi") == "high"
@@ -1096,12 +1125,13 @@ def chat_loop():
         if msg:
             print("ellie> ", end="")
             try:
-                respond(history, msg, db=db)
+                level = assess([m["content"] for m in history if m["role"] == "user"] + [msg])
+                respond(history, msg, db=db, level=level)
             except (RuntimeError, OSError) as e:  # Ollama chưa bật / hết giờ: báo rồi cho nhập tiếp
                 print(f"\n(Lỗi: {e})")
                 continue
             print()
-            if risk_level(msg) == "normal" and not memory.is_paused(db):  # không trích ký ức từ tin khủng hoảng, hay khi đang tắt ghi nhớ
+            if level == "normal" and not memory.is_paused(db):  # không trích ký ức từ tin khủng hoảng, hay khi đang tắt ghi nhớ
                 pending.append(msg)
             if len(pending) >= EXTRACT_EVERY:
                 for t in remember(db, pending):
