@@ -6,7 +6,7 @@ python ellie_web.py --selftest # kiểm tra luật chọn cảm xúc/cử chỉ 
 Dùng chung chatbot.py (persona, lớp an toàn, bộ lọc) và memory.py (ký ức + lịch sử trò chuyện trong SQLite).
 Lệnh trong ô chat giống terminal: /memories /edit /forget /pause /resume /reset.
 """
-import asyncio, io, json, os, re, sys, threading, wave, webbrowser
+import asyncio, http.client, io, json, os, re, sys, threading, wave, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -26,6 +26,7 @@ except ImportError:
 HERE = Path(__file__).parent
 UI = HERE / "ui"
 PORT = 8770
+MAX_BODY = 1_000_000  # byte, thân của một yêu cầu POST
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".vrm": "model/gltf-binary", ".vrma": "model/gltf-binary", ".png": "image/png", ".jpg": "image/jpeg",
          ".json": "application/json", ".svg": "image/svg+xml", ".fbx": "application/octet-stream"}
@@ -90,8 +91,20 @@ db = memory.connect()
 state = {"history": [], "pending": [], "notes": [], "asks": []}
 
 
-def _has(pattern, text):
-    return re.search(pattern, chatbot.fold(text)) is not None
+def _has(pattern, text, plain=None):
+    """pattern viết có dấu, so trên chữ anh gõ ("đậu" khác "đau", "đâu"). Gõ không dấu thì khớp plain (mặc định: pattern bỏ dấu)."""
+    t = chatbot._prep(text)[0]
+    return re.search(pattern, t) is not None or re.search(plain or chatbot.fold(pattern), t) is not None
+
+
+# Chuyện đáng chúc mừng. "đậu xe", "đậu hũ", "thắng gấp" không phải; gõ không dấu thì "dau", "thang" (tháng) phải đi kèm từ rõ nghĩa.
+GOOD_NEWS = (r"(?<!cái )(?<!thay )(?<!đạp )(?<!bóp )\bthắng\b(?! (xe|gấp|lại|cảnh)\b)"
+             r"|(?<!xe )(?<!chè )(?<!sữa )(?<!bánh )(?<!hạt )\bđậu\b(?! (xe|phộng|phụng|hũ|hủ|phụ|nành|đỏ|đen|xanh|bắp|hà lan|ngoài|trước|dưới|nhờ)\b)"
+             r"|\b(được khen|qua môn|tăng lương|được nhận|làm được|xong rồi|hoàn thành|điểm cao|(được|giành|nhận|có|trúng|đạt) học bổng)\b")
+GOOD_NEWS_PLAIN = (r"\b(thang (giai|tran|cuoc|keo)|dau (phong van|dai hoc|hoc bong)|duoc khen|qua mon|tang luong|duoc nhan|lam duoc"
+                   r"|xong roi|hoan thanh|diem cao|(duoc|gianh|nhan|trung|dat) hoc bong(?! (da|ro|chuyen|ban)\b))\b")
+# "không nhận được học bổng", "chưa đậu": bỏ phần bị phủ định trước khi tìm tin vui ("không ngờ đậu luôn" vẫn là tin vui)
+NOT_NEWS = re.compile(r"\b(không|chưa|chua|chẳng|chả)(?! (ngờ|ngo|tin)\b)( \w+){1,3}")
 
 
 def reaction(user_msg, reply, level="normal"):
@@ -101,17 +114,18 @@ def reaction(user_msg, reply, level="normal"):
         return {"emotion": "sad", "intensity": 0.35, "gesture": "none"}            # nghiêm túc, không cử chỉ
     if chatbot.is_sad(user_msg) or level == "caution":
         return {"emotion": "sad", "intensity": 0.45, "gesture": "tilt"}            # đồng cảm, nghiêng đầu lắng nghe
-    if _has(r"\b(chao em|hello|hi em|em oi|ngu ngon|tam biet|bye|di ngu)\b", user_msg):
+    if _has(r"\b(chào em|hello|hi em|em ơi|ngủ ngon|tạm biệt|bye|đi ngủ)\b", user_msg):
         return {"emotion": "happy", "intensity": 0.45, "gesture": "wave"}
-    if _has(r"\b(thang|duoc khen|dau|qua mon|tang luong|duoc nhan|lam duoc|xong roi|hoan thanh|diem cao)\b", user_msg):
+    if _has(GOOD_NEWS, NOT_NEWS.sub(" ", chatbot._prep(user_msg)[0]), GOOD_NEWS_PLAIN):
         return {"emotion": "happy", "intensity": 0.65, "gesture": "bounce"}         # chúc mừng: nhún vui
-    if _has(r"\b(yeu em|thuong em|nho em|ôm|om em|hun)\b", user_msg) or _has(r"\b(yeu anh|thuong anh|nho anh)\b", reply):
+    if _has(r"\b(yêu em|thương em|nhớ em|ôm|hun)\b", user_msg, r"\b(yeu em|thuong em|nho em|om em|hun)\b") or \
+            _has(r"\b(yêu anh|thương anh|nhớ anh)\b", reply):
         return {"emotion": "relaxed", "intensity": 0.7, "gesture": "shy"}           # cười dịu, ngại ngùng
     if re.search(r"=\)\)|:3|\bhaha|\bhehe|\bhihi", reply, re.I):
         return {"emotion": "happy", "intensity": 0.55, "gesture": "none"}
-    if _has(r"\b(troi oi|that ha|wow|ui|ua)\b", reply):
+    if _has(r"\b(trời ơi|thật hả|wow|ui|úi|ủa)\b", reply):
         return {"emotion": "surprised", "intensity": 0.45, "gesture": "none"}
-    if _has(r"^(da|u|ok|dung roi|duoc)\b", reply):
+    if _has(r"^(dạ|ừ|ừa|ok|đúng rồi|được)\b", reply):
         return {"emotion": "relaxed", "intensity": 0.3, "gesture": "nod"}
     return {"emotion": "neutral", "intensity": 0.0, "gesture": "none"}
 
@@ -147,7 +161,7 @@ def chat(msg):
     reply = chatbot.respond(state["history"], msg, stream=False, db=db)
     memory.log_chat(db, "user", msg)
     memory.log_chat(db, "assistant", reply)
-    if level == "normal":  # không trích ký ức từ tin nhắn khủng hoảng
+    if level == "normal" and not memory.is_paused(db):  # không trích ký ức từ tin nhắn khủng hoảng, tin gửi lúc /pause
         state["pending"].append(msg)
     res = {"reply": reply, "level": level, "react": reaction(msg, reply, level),
            "notes": state["notes"][:], "asks": state["asks"][:]}
@@ -184,6 +198,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def drain(self):
+        """Đọc bỏ phần thân chưa đọc (tối đa 64 MB, chờ 1 giây): đóng ngay thì Windows cắt kết nối trước khi bên kia nhận câu lỗi."""
+        self.connection.settimeout(1)
+        try:
+            for _ in range(1024):
+                if not self.rfile.read1(65536):
+                    break
+        except OSError:
+            pass
+
     def do_GET(self):
         if not allowed(self.headers):
             return self.send(403, {"error": "chỉ dùng được từ trang của Ellie"})
@@ -206,20 +230,34 @@ class Handler(BaseHTTPRequestHandler):
         if not allowed(self.headers, post=True):
             return self.send(403, {"error": "chỉ dùng được từ trang của Ellie"})
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-        except json.JSONDecodeError:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = -1
+        if not 0 <= size <= MAX_BODY:
+            self.send(400, {"error": "Content-Length sai hoặc quá lớn"})
+            return self.drain()
+        try:
+            body = json.loads(self.rfile.read(size) or b"{}")
+        except (ValueError, RecursionError):  # JSON hỏng, không phải UTF-8, lồng quá sâu
             return self.send(400, {"error": "JSON hỏng"})
+        if not isinstance(body, dict):
+            return self.send(400, {"error": "cần một object JSON"})
+        need = {"/api/chat": "msg", "/api/tts": "text"}.get(self.path)
+        if need and not isinstance(body.get(need), str):
+            return self.send(400, {"error": f"thiếu {need}, hoặc {need} không phải chữ"})
         try:
             if self.path == "/api/chat":
                 with lock:
-                    return self.send(200, chat(str(body.get("msg", ""))))
+                    return self.send(200, chat(body["msg"]))
             if self.path == "/api/remember":  # anh đồng ý lưu một ký ức nhạy cảm
+                text, quote, topic = (v if isinstance(v, str) else "" for v in map(body.get, ("text", "quote", "topic")))
+                if not text.strip():
+                    return self.send(400, {"error": "thiếu text"})
                 with lock:
-                    memory.add(db, str(body["text"]), body.get("quote", ""), body.get("topic", ""),
-                               body.get("kind", "ben_vung"), True)
+                    memory.add(db, text, quote, topic, "tam_thoi" if body.get("kind") == "tam_thoi" else "ben_vung", True)
                 return self.send(200, {"ok": True})
             if self.path == "/api/tts":  # không giữ lock: đọc câu này trong lúc model có thể đang trả lời câu khác
-                text = speech_text(str(body.get("text", "")))[:800]
+                text = speech_text(body["text"])[:800]
                 if not TTS_ENGINE or not text.strip():
                     return self.send(204, b"", "audio/wav")
                 try:
@@ -233,6 +271,8 @@ class Handler(BaseHTTPRequestHandler):
                     state["notes"].clear()
                     state["asks"].clear()
                 return self.send(200, res)
+        except UnicodeEncodeError:  # nửa ký tự surrogate trong JSON: SQLite không ghi được
+            return self.send(400, {"error": "chữ không hợp lệ"})
         except RuntimeError as e:  # Ollama lỗi (chưa bật, sai tên model…)
             return self.send(502, {"error": str(e)})
         except OSError as e:
@@ -261,7 +301,58 @@ def selftest():
     assert not allowed({"Host": me, "Origin": "https://evil.com", "Content-Type": js}, post=True)
     assert not allowed({"Host": me, "Origin": f"http://{me}", "Content-Type": "text/plain"}, post=True)  # form từ trang khác
     assert not allowed({"Host": me, "Origin": "null", "Content-Type": js}, post=True)
+    for m in ("anh đậu phỏng vấn rồi", "anh vừa thắng giải", "anh duoc hoc bong roi", "anh dau phong van roi", "anh không ngờ đậu luôn"):
+        assert r(m, "giỏi quá")["gesture"] == "bounce", m
+    for m in ("anh đau bụng", "anh ở đâu cũng nhớ nhà", "anh thắng xe gấp", "anh đậu xe ngoài đường", "anh dau xe ngoai duong",
+              "em o dau", "thang sau anh ve que", "anh ăn đậu hũ", "anh chưa đậu", "anh không nhận được học bổng", "anh di hoc bong ro"):
+        assert r(m, "vậy hả anh")["gesture"] != "bounce", m
+    assert r("anh nhớ em", "vậy hả", "caution")["gesture"] == "tilt" and r("chào em, anh vừa thắng giải", "a")["gesture"] == "wave"
+    assert r("nay anh đi học", "nhờ anh mua giúp em")["gesture"] == "none"                         # "nhờ anh" không phải "nhớ anh"
+    selftest_db()
     print("ellie_web selftest ok")
+
+
+def selftest_db():
+    """/pause và do_POST, trên DB trong RAM + câu trả lời giả: không đụng ellie_memory.db, không gọi model."""
+    global db, state
+    real = db, state, chatbot.respond
+    db, state = memory.connect(":memory:"), {"history": [], "pending": [], "notes": [], "asks": []}
+    chatbot.respond = lambda history, msg, **kw: "dạ anh"
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def post(path, body, length=None):
+        c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+        c.request("POST", path, body, {"Host": f"127.0.0.1:{PORT}", "Content-Type": "application/json",
+                                       "Content-Length": str(len(body)) if length is None else length})
+        res = c.getresponse()
+        out = res.status, json.loads(res.read())
+        c.close()
+        return out
+
+    try:
+        for m in ("trước khi tắt", "/pause", "lúc đang tắt", "/resume", "sau khi bật"):
+            chat(m)
+        assert state["pending"] == ["trước khi tắt", "sau khi bật"], state["pending"]
+        assert [m["content"] for m in memory.recent_chat(db) if m["role"] == "user"] == ["trước khi tắt", "lúc đang tắt", "sau khi bật"]
+        for body in (b"[1]", b'"x"', b"null", b"{", b"\xff", b"[" * 200_000):
+            code, out = post("/api/chat", body)
+            assert code == 400 and out["error"], body[:20]
+        for length in ("abc", "-5", str(MAX_BODY + 1)):
+            assert post("/api/chat", b"{}", length)[0] == 400, length
+        assert post("/api/chat", b" " * (MAX_BODY + 1))[0] == 400
+        for body in ({}, {"text": ""}, {"text": "  "}, {"text": 5}, {"text": None}, {"text": ["a"]}, {"text": "\ud800"}):
+            assert post("/api/remember", json.dumps(body).encode())[0] == 400, body
+        assert memory.all_memories(db) == []
+        assert post("/api/remember", json.dumps({"text": "Anh nợ 5 triệu", "quote": 1, "kind": ["lạ"]}).encode()) == (200, {"ok": True})
+        assert post("/api/remember", json.dumps({"text": "Anh thi bù", "kind": "tam_thoi"}).encode())[0] == 200
+        assert [(m["text"], m["quote"], m["kind"], m["sensitive"]) for m in memory.all_memories(db)] == \
+            [("Anh thi bù", "", "tam_thoi", 1), ("Anh nợ 5 triệu", "", "ben_vung", 1)]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        db.close()
+        db, state, chatbot.respond = real
 
 
 def main():
@@ -273,14 +364,20 @@ def main():
     print(f"Ellie ({chatbot.MODEL}) đang chạy ở {url} · Ctrl+C để tắt")
     if not (UI / "ellie.vrm").exists():
         print("Chưa có ui/ellie.vrm: xuất model từ VRoid Studio (Export VRM) vào đó, rồi tải lại trang.")
+    if note := chatbot.hotline_reminder():
+        print(note)
     webbrowser.open(url)
+    chatbot.KEEP_ALIVE = chatbot.CHAT_KEEP_ALIVE
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
-    with lock:
-        for t in chatbot.remember(db, state["pending"], allow_sensitive=lambda m: False):
-            print(f"(em nhớ: {t})")
+    try:
+        with lock:
+            for t in chatbot.remember(db, state["pending"], allow_sensitive=lambda m: False):
+                print(f"(em nhớ: {t})")
+    finally:
+        chatbot.unload()
 
 
 if __name__ == "__main__":
