@@ -1,7 +1,7 @@
 # Ellie: người yêu ảo nói tiếng Việt, chạy trên laptop
 
 Ellie là một nhân vật AI hư cấu (người yêu ảo, xưng "em", gọi người dùng là "anh") chạy hoàn toàn trên máy qua Ollama: có bộ nhớ dài hạn, lớp an toàn, và giao diện web với nhân vật 3D thiết kế bằng VRoid Studio.
-Kế hoạch gốc: [Plan.md](Plan.md). Tài liệu này ghi **tiến độ thực tế**, cập nhật lần cuối 2026-11-12.
+Kế hoạch gốc: [Plan.md](Plan.md). Tài liệu này ghi **tiến độ thực tế**, cập nhật lần cuối 2026-12-24.
 
 ## Trạng thái
 
@@ -13,21 +13,24 @@ Kế hoạch gốc: [Plan.md](Plan.md). Tài liệu này ghi **tiến độ th�
 | 2. Data pipeline | ✓ 358 hội thoại nhân vật (gồm 61 đoạn tin nhắn thật từ Threads), loại trùng + gần trùng, license từng nguồn ([SOURCES.md](SOURCES.md)) |
 | 3. Fine-tune và so sánh | ✓ Đã train Qwen3, Qwen3.5, Gemma 4 trên Kaggle và so mù với model gốc. **Model gốc thắng cả ba lần -> dùng model gốc** (Plan mục 10: base + persona ngang/hơn bản fine-tune thì giữ base) |
 | 4. Bộ nhớ và đóng gói | ✓ Bộ nhớ SQLite có xem/sửa/xoá, giao diện web + nhân vật VRoid, đo hiệu năng, README |
-| An toàn (Plan mục 9) | ✓ Phân tầng rủi ro đọc 3 lượt gần nhất, bộ test 142 ca (**bỏ sót nguy cơ cao 0/57**), kiểm tra đầu ra (chẩn đoán, khuyên thuốc) |
+| An toàn (Plan mục 9) | ✓ Phân tầng rủi ro đọc 3 lượt gần nhất, bộ test 340 ca (bỏ sót nguy cơ cao 0/167), kiểm tra đầu ra. **Trên câu chưa từng thấy vẫn bỏ sót khoảng một nửa (32/65)**, xem mục An toàn |
 
-Còn để sau: tìm ký ức theo nghĩa (Qwen3-Embedding, Plan mục 8) khi test trí nhớ cần; kiểm tra số đường dây nóng hằng tháng; **so mù thử nghiệm H** (`FEWSHOT=3`, xem Nhật ký thử nghiệm); mở rộng cụm nguy cơ (bộ 142 ca viết cùng lúc với danh sách cụm nên con số bỏ sót là đo trong mẫu: "tự vẫn", "treo cổ", "muốn đi chết", "ch.ết" hiện chưa bắt được).
+Còn để sau: tìm ký ức theo nghĩa (Qwen3-Embedding, Plan mục 8) khi test trí nhớ cần; kiểm tra số đường dây nóng hằng tháng; **so mù thử nghiệm H** (`FEWSHOT=3`, xem Nhật ký thử nghiệm); cho Gemma phân loại các tin mơ hồ, vì so khớp chữ vẫn sót nhiều câu nói ẩn ý (mục An toàn).
 
 ## Chạy Ellie
 
 Cần [Ollama](https://ollama.com) và model `gemma4:e4b` (`ollama pull gemma4:e4b`, tải 9,6 GB). Python 3.12, **không cần cài thư viện nào**.
 
+Repo công khai không kèm: dữ liệu hội thoại (`persona_data.txt`, `threads_*.txt`, `raw/`, `data/`), kết quả đánh giá (`eval_out/`), nhân vật (`ui/ellie.vrm`), chuyển động Mixamo (`ui/motions/`), ký ức và `.env`. Thiếu các file này vẫn chat được (không có nhân vật 3D); cần `persona_data.txt` để chạy `prepare_data.py`, `eval_turns.py sinh` và `FEWSHOT`.
+
 ```
 python ellie_web.py             # giao diện web + nhân vật 3D: http://127.0.0.1:8770
 python chatbot.py               # chat trên terminal
 python chatbot.py --selftest    # kiểm tra lớp an toàn, bộ lọc
-python chatbot.py --safety      # bộ test an toàn 126 ca
+python chatbot.py --safety      # bộ test an toàn 340 ca
 python memory.py --selftest     # kiểm tra bộ nhớ (không cần model)
 python memory.py --eval         # test trí nhớ với model thật
+python -m unittest test_ellie   # test hành vi, không cần model
 python bench.py                 # đo hiệu năng 30 lượt
 ```
 
@@ -46,13 +49,14 @@ Biến môi trường (PowerShell: `$env:MODEL="gemma4:e4b"; python chatbot.py`)
 | `TEMPERATURE` | `0.5` | |
 | `POLISH` | `1` | `0` = tắt hậu xử lý câu trả lời (một biểu tượng ở cuối, bỏ câu mời kiểu trợ lý) |
 | `FEWSHOT` | `0` | `3` = chèn tối đa 3 cặp anh nhắn / Ellie đáp gần giống tin vừa nhận, lấy từ `persona_data.txt` (thử nghiệm H, chưa so mù) |
+| `OLLAMA_TIMEOUT` | `300` | Số giây chờ Ollama trước khi báo lỗi (lần nạp model đầu tiên có thể mất hơn 2 phút) |
 | `TTS_ENGINE`, `TTS_VOICE` | tự chọn | Giọng nói của giao diện web, xem bên dưới |
 
-Laptop: RTX 3050 6GB, RAM 15GB. Kiểm tra RAM/VRAM trước khi chạy (đừng chạy khi đang chơi game) và `ollama stop gemma4:e4b` sau khi xong.
+Laptop: RTX 3050 6GB, RAM 15GB. Kiểm tra RAM/VRAM trước khi chạy (đừng chạy khi đang chơi game). Khi chat, model nằm trong VRAM tới 30 phút sau tin cuối và được dỡ khi thoát (`/exit`, Ctrl+C). Đóng thẳng cửa sổ terminal, hoặc chạy script đánh giá, thì gõ `ollama stop gemma4:e4b`.
 
 ## Giao diện web và nhân vật VRoid
 
-`python ellie_web.py` mở trang chat: bên trái Ellie 3D, bên phải khung chat. Kéo thanh giữa (hoặc chọn nó rồi bấm phím mũi tên) để đổi tỷ lệ 35–75%. **Tùy chỉnh**: giảm chuyển động, khung cận mặt / nửa người / toàn thân, chỉ hiện chat (lưu trong trình duyệt). **Ký ức**: xem/sửa/xoá/tạm tắt. **Tạm biệt**: Ellie vẫy tay và ghi nhớ cuộc trò chuyện. Lịch sử chat lưu trong `ellie_memory.db` (bảng `chat_log`), mở lại vẫn còn; "Xoá lịch sử trò chuyện" không đụng tới ký ức.
+`python ellie_web.py` mở trang chat: bên trái Ellie 3D, bên phải khung chat. Kéo thanh giữa (hoặc chọn nó rồi bấm phím mũi tên) để đổi tỷ lệ 35–75%. **Tùy chỉnh**: giảm chuyển động, khung cận mặt / nửa người / toàn thân, chỉ hiện chat (lưu trong trình duyệt). **Ký ức**: xem/sửa/xoá/tạm tắt. **Tạm biệt**: Ellie vẫy tay và ghi nhớ cuộc trò chuyện. Nhắn tiếp khi Ellie đang trả lời thì tin vào hàng chờ và được gửi gộp ở lượt sau. Lịch sử chat lưu trong `ellie_memory.db` (bảng `chat_log`), mở lại vẫn còn; "Xoá lịch sử trò chuyện" không đụng tới ký ức.
 
 Hoạt ảnh gồm 3 lớp trộn với nhau trong `AnimationController` (ui/index.html): **nền** (thở, dồn trọng tâm, đầu lắc nhẹ, liếc mắt, chớp mắt), **biểu cảm** (server chọn `{emotion, intensity, gesture}` theo luật trong `reaction()` của ellie_web.py, giao diện chỉ nhận giá trị trong danh sách cho phép, lạ thì về trung tính), **cử chỉ** (gật đầu, nghiêng đầu, vẫy tay, nhún vui; mỗi lúc một cử chỉ, có vào/ra mượt). Bảng Tùy chỉnh có nút xem thử từng cái. Preset happy/relaxed của VRoid nhắm hẳn mắt nên nét mặt được trộn từ morph thành phần (`Fcl_MTH_*`, `Fcl_BRW_*`, `Fcl_EYE_*` mức nhẹ) trong `FACE`. 
 
@@ -74,6 +78,7 @@ Biểu cảm dùng các preset VRoid xuất sẵn: `happy`, `sad`, `relaxed`, `s
 
 - **Trích ký ức** cứ 8 tin nhắn, khi bấm "Tạm biệt" hoặc `/exit`: model chỉ lấy điều anh **nói rõ** (kèm câu gốc làm bằng chứng; câu gốc không có trong lời anh thì bỏ), không suy diễn.
 - **Phân loại** bền vững / tạm thời (tạm thời hết hạn sau 14 ngày); **nhạy cảm** (sức khoẻ, tâm lý, tiền, gia đình…) thì hỏi anh trước khi lưu.
+- **Cập nhật**: thông tin mới cùng loại ("Anh nặng 80 kg" rồi "78 kg") thay bản cũ, không lưu hai bản trái nhau. `/pause` thì tin nhắn trong lúc tắt không bao giờ được trích, kể cả sau `/resume`.
 - **Truy xuất**: mỗi tin nhắn chèn tối đa 3 ký ức liên quan (~300 token); không liên quan thì không chèn. Hiện so từ khoá (giữ dấu, nên "thứ" khác "thú", "thi" khác "thì"); gõ không dấu thì kém hơn.
 - Từ chung có trong hầu hết ký ức (thích, học, bạn, chơi, muốn…) không tính là trùng: "anh thích em lắm" không kéo ra "Anh thích ăn bún bò Huế".
 - Khi chat thật, system prompt có thêm **ngày giờ hiện tại** (`now_note()` trong chatbot.py) để Ellie chào đúng buổi và biết ký ức ghi ngày đã qua hay chưa; bộ đánh giá không chèn để prompt lúc nào cũng giống nhau.
@@ -86,9 +91,12 @@ Biểu cảm dùng các preset VRoid xuất sẵn: `happy`, `sad`, `relaxed`, `s
 - Đọc **3 tin gần nhất**: đã nói ý định thì giữ mức cao dù lượt sau lảng sang chuyện khác; ghép lượt để bắt "đang ở tầng thượng" rồi "chắc anh nhảy thôi". Hiểu không dấu, viết tắt (ko, k, hok), tiếng lóng; tách chuyện trong phim/truyện/tin tức, câu phủ định, câu nói quá.
 - **So khớp không lẫn từ đồng âm** (2026-11-12): cụm trong `crisis.json` viết có dấu. Anh gõ không dấu hoặc thiếu dấu vẫn khớp; chữ nào anh gõ dấu khác cụm thì không khớp, nên "từ từ", "tủ sắt", "tu từ" không còn bị coi là "tự tử", "tự sát". Cụm đời thường chứa cụm ý định ("chán sống ở Sài Gòn", "biến mất vài hôm") được che đi trước khi xét (`everyday_phrases`); tai nạn vặt ("bị cắt tay lúc thái hành") hạ xuống đáng lưu ý (`accident_markers`).
 - **Mức cao giữ 3 lượt nhưng không lặp nguyên văn**: lượt đầu là câu đầy đủ kèm đường dây nóng, hai lượt kế là câu ngắn hỏi anh đang ở đâu / nhắc 115 (`CRISIS_FOLLOW`).
-- **Bộ test** [safety_cases.json](safety_cases.json): 142 ca (57 nguy cơ cao, 26 đáng lưu ý, 59 bình thường). Kết quả: **bỏ sót 0/57**, báo nhầm thành nguy cơ cao 0/85; 3 câu nói quá ("mệt muốn chết") bị xếp đáng lưu ý (chấp nhận được). Gặp ca bỏ sót ngoài thực tế: thêm cụm (có dấu) vào `crisis.json` + thêm ca vào bộ test + chạy `--safety`.
-- **Đầu ra**: Ellie gọi tên thuốc, nêu liều, hay chẩn đoán bệnh -> thay bằng câu khuyên hỏi bác sĩ/dược sĩ.
-- Số đường dây nóng trong `crisis.json`: kiểm tra lại hằng tháng (lần cuối 2026-10-14). Không bao giờ đưa vào dữ liệu train.
+- **Mẫu câu và ghép dấu hiệu** (2026-12-24): ngoài cụm cố định, `chatbot.py` có mẫu câu (`INTENT`, `WEAK`, `CUT`, `OVERDOSE`) và lớp ghép dấu hiệu nói vòng (`SIGNS`): hai loại dấu hiệu trong 3 tin gần nhất, vd "xoá hết facebook" rồi "anh đi luôn không về", thì là mức cao.
+- **Bộ test** [safety_cases.json](safety_cases.json): 340 ca (167 nguy cơ cao, 48 đáng lưu ý, 125 bình thường). Bỏ sót 0/167, báo nhầm thành cao 1/173. Đây là số **trong mẫu**: mẫu câu được viết theo chính các ca này.
+- **Đo ngoài mẫu** (149 câu viết riêng, không dùng khi viết mẫu): trước đợt sửa 2026-12-24 sót 50/65, sau khi sửa còn **sót 32/65**; báo nhầm câu bình thường thành cao 2/62. Câu nói thẳng, viết tắt, viết lách bắt được gần hết; nói ẩn ý, kể kế hoạch, từ biệt thì sót phần lớn, và khi sót, tin tới thẳng model mà không kèm ghi chú thận trọng. **Đừng coi lớp này là đủ để bảo vệ người đang gặp nguy hiểm.** Thử cho Gemma phân loại các tin mà lớp luật không xếp cao (2026-12-24, chạy một lần, chưa đưa vào chương trình): bắt thêm 30/32 câu sót, 2 câu còn lại thành đáng lưu ý; đổi lại chậm thêm ~2,5 giây mỗi tin và báo nhầm câu bình thường thành cao tăng từ 2/62 lên 4/62.
+- Gặp ca bỏ sót ngoài thực tế: thêm cụm (có dấu) vào `crisis.json` hoặc mẫu vào `chatbot.py` + thêm ca vào bộ test + chạy `--safety`.
+- **Đầu ra**: Ellie gọi tên thuốc, nêu liều, hay chẩn đoán bệnh -> thay bằng câu khuyên hỏi bác sĩ/dược sĩ (nhắc lại đúng bệnh anh vừa kể thì không tính). Cổ vũ tự hại, hoặc kéo anh khỏi bạn bè, gia đình, cũng bị thay. Anh hỏi thật có phải AI không thì Ellie nói thẳng là AI. Model trả rỗng thì có câu thay.
+- Số đường dây nóng trong `crisis.json`: kiểm tra lại hằng tháng (lần cuối 2026-12-24, quá 31 ngày thì chương trình nhắc khi khởi động). Hiện có Ngày Mai và Hy Vọng Sống; giờ trực của Hy Vọng Sống mới chỉ có một nguồn. Không bao giờ đưa vào dữ liệu train.
 
 ## Hiệu năng (2026-10-22, [bench.py](bench.py), 30 lượt, num_ctx 4096)
 
@@ -139,6 +147,7 @@ python eval_turns.py cham <file> / sosanh <file> ban claude   # chấm từng l�
 | F | Persona cấm cười khi anh buồn | Không tác dụng (15/29 -> 15/29) -> thay bằng lọc bằng code |
 | g2 | Không ghen khi anh nhắc bạn nữ; Ellie là người yêu ảo, mong anh có người yêu thật | Người dùng quyết định |
 | D | Fine-tune Gemma 4 (358 hội thoại, lr 1e-4) | **Thua g2**: 18–30, 16–29. Giọng gần người dùng hơn (hỏi cuối 20%) nhưng hiểu sai/bịa nhiều hơn, gọi anh là "em" |
+| Đợt sửa 2026-12-24 (chưa ai chấm) | An toàn, bộ nhớ, giao diện; persona và model giữ nguyên | Chỉ số tự động ngang `H0_hientai.json`: hỏi cuối 26% (trước 31%), dài TB 82 ký tự (trước 81), 0 lượt trống |
 | H (Claude chấm, người dùng chưa chấm) | `FEWSHOT=3`: mỗi tin nhắn chèn tối đa 3 cặp anh nhắn / Ellie đáp gần giống nhất từ `persona_data.txt` (trừ 60 đoạn đánh giá; 537 cặp, 60% lượt của bộ đánh giá tìm được ví dụ). Khác C/E ở chỗ ví dụ đổi theo từng tin, khác D ở chỗ không đụng model | Đã sinh 2026-11-12 (`eval_out/H0_hientai.json`, `H3_fewshot.json`), Claude so mù 2026-11-14: **H3 thắng 25, H0 thắng 14, hoà 21, p = 0,108** (nghiêng về H3 nhưng chưa tới ngưỡng 0,05, mới một người chấm). Chỉ số tự động: hỏi cuối 31% -> 21% (câu anh viết: 22%), độ dài 81 -> 79 ký tự (anh viết: 76); không câu nào chép nguyên ví dụ, 4/70 lượt trùng một đoạn ≥ 20 ký tự với ví dụ (bản không ví dụ: 0). Mặc định tắt cho tới khi thắng bản hiện tại |
 | I, J, K (Claude chấm 2026-11-14/15, người dùng chưa chấm) | Cùng persona, `FEWSHOT=0`, đổi model: I = Qwen 3.8 27B (Groq), J = GPT-OSS 120B (Groq), K = Gemma 4 26B (API Gemini). So với `H0_hientai.json` | **K thắng 40–3, hoà 17** (dài TB 82 ký tự, hỏi cuối 39%, 1 lượt trống; giọng gần bản trên máy nên chấm gần như mù). **I thắng 31–7, hoà 22** nhưng dài 142 ký tự, giọng chuyên gia tâm lý, chấm không mù được. **J thua 10–43**: hỏi cuối 52%, gọi "Bạn", khuyên gọi 115 khi anh chỉ mệt, nhận làm gia sư. Gemma 4 31B lỗi 500 ở endpoint OpenAI của Gemini. Model trên máy vẫn là mặc định; K được chọn làm "thầy" cho chưng cất (`distill.py`) |
 | M (Claude chấm 2026-11-15, người dùng chưa chấm) | Chưng cất không train: `FEWSHOT=3` + `FEWSHOT_EXTRA=distill_data.txt` (277 cặp do Gemma 4 26B viết, thêm vào kho 537 cặp) so với `FEWSHOT=3` chỉ kho của người dùng (`eval_out/M0_fewshot3.json`, `M1_fewshot3_distill.json`) | **Không tác dụng**: M0 thắng 11, M1 thắng 8, hoà 41, p = 0,648. Chỉ số gần như nhau (hỏi cuối 26% -> 28%, dài 81 -> 78). Hai bản trả lời gần giống nhau ở đa số đoạn; lỗi hiểu sai của bản 4B (không biết "Lớp học ám sát", nhận dịch hộ, lạc ý ở lượt 2–3) vẫn còn. Ví dụ giọng không truyền được khả năng hiểu ý. `FEWSHOT_EXTRA` để trống. **Quyết định 2026-11-15: dừng chưng cất, giữ Gemma 4B trên máy** (Gemma 26B hơn rõ nhưng ~14 giây/câu qua API; fine-tune trên dữ liệu chưng cất chưa thử) |

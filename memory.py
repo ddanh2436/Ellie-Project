@@ -104,12 +104,19 @@ def set_paused(db, paused):
 
 
 def add(db, text, quote="", topic="", kind="ben_vung", sensitive=False, today=None):
+    """Thêm ký ức, trả id. Là bản cập nhật của ký ức cũ (đổi số / phủ định) thì thay nội dung bản cũ, giữ id."""
     today = today or date.today()
     expires = (today + timedelta(days=TEMP_DAYS)).isoformat() if kind == "tam_thoi" else None
-    cur = db.execute("INSERT INTO memories (text, quote, topic, kind, sensitive, created, expires) VALUES (?,?,?,?,?,?,?)",
-                     (text.strip(), quote, topic, kind, int(bool(sensitive)), today.isoformat(), expires))
+    new = _facts(text)
+    old, was = next(((m["id"], m["sensitive"]) for m in all_memories(db, today) if _compare(new, _facts(m["text"])) == "cap_nhat"), (None, 0))
+    row = (text.strip(), quote, topic, kind, int(bool(sensitive or was)), today.isoformat(), expires)   # đã nhạy cảm thì giữ cờ
+    if old is not None:
+        db.execute("UPDATE memories SET text=?, quote=?, topic=?, kind=?, sensitive=?, created=?, expires=? WHERE id=?", (*row, old))
+    else:
+        old = db.execute("INSERT INTO memories (text, quote, topic, kind, sensitive, created, expires) VALUES (?,?,?,?,?,?,?)",
+                         row).lastrowid
     db.commit()
-    return cur.lastrowid
+    return old
 
 
 def all_memories(db, today=None):
@@ -159,9 +166,91 @@ def as_prompt(mems):
     return ("\n\n## Things he told you before (use only if relevant to what he just said; never list them back to him)\n" + lines)
 
 
+# ───────── Trùng / cập nhật: hai câu cùng từ, chỉ khác số hoặc phủ định -> bản mới thay bản cũ ─────────
+# ponytail: so tập từ, không hiểu nghĩa. Chỉ đổi số ở chỗ chắc là số lượng / ngày giờ ("năm 3", "2 con", "12/1") mới tính là
+# cập nhật; "Toán 1" / "Toán 2", "thứ 3" / "thứ 5", "năm 2022" / "năm 2024" có thể là hai chuyện -> thêm dòng mới. Mất ký ức
+# tệ hơn thừa ký ức, nên diễn đạt khác đi ("nuôi" / "có") cũng thêm dòng mới.
+NEGATION = {"không", "ko", "chẳng", "chả", "hết", "bỏ", "đừng", "chưa"}
+NOT_NEG_CHA = {"bún", "nem", "giò", "ăn", "món", "bánh", "lụa", "cá", "mực", "quế"}       # "bún chả", "chả giò": món ăn
+FILLER = set("là và thì mà của rồi nữa lại đang đã vẫn còn cũng rất lắm".split())
+NUM = {"một": "1", "hai": "2", "bốn": "4", "sáu": "6", "bảy": "7", "tám": "8", "chín": "9", "mười": "10"}
+NUM_LOOSE = {"nhất": "1", "ba": "3", "tư": "4", "năm": "5"}    # chỉ là số khi đứng sau "năm"/"thứ" hoặc trước đơn vị
+BEFORE_NUM = set("năm ngày tháng lúc giờ có nuôi được đạt còn nặng cao khoảng điểm gpa ielts toeic".split())
+UNITS = set("tuổi giờ điểm con đứa người kg ký cân triệu nghìn ngàn tỷ lần ly tiếng phút".split())
+NUM_SHAPES = {"#h", "#h#", "#:#", "#/#", "#/#/#", "#kg", "#cm", "#m#", "#km", "#k", "#tr"}
+PETS = {"mèo", "chó", "chim", "cá", "thỏ", "chuột", "hamster", "rùa", "gà"}
+
+
+def _facts(text):
+    """-> (2 từ đầu câu, tập từ, [2 từ sau mỗi phủ định], [(ngữ cảnh, số)]). Số không chắc là số lượng thì nằm trong tập từ."""
+    toks = re.findall(r"\d+(?:[.,:/]\d+)*\w*|\w+", unicodedata.normalize("NFC", text.lower()))
+    words, neg, nums = set(), [], []
+    for i, w in enumerate(toks):
+        prev, nxt, nxt2 = (toks[i - 1] if i else ""), *(toks[i + 1:i + 3] + ["", ""])[:2]
+        if w in NEGATION and not (w == "chả" and (prev in NOT_NEG_CHA or nxt in NOT_NEG_CHA - {"ăn"} or not nxt)):
+            neg.append([x for x in toks[i + 1:] if x not in FILLER][:2])
+            continue
+        unit = nxt if nxt in UNITS and not nxt2[:1].isdigit() else ""        # "Toán 1 điểm 8": 1 không phải số điểm
+        num = w if w[0].isdigit() else NUM.get(w) or (NUM_LOOSE.get(w) if prev in ("năm", "thứ") or unit else None)
+        if num:
+            shape = re.sub(r"\d+", "#", num)
+            ctx = prev if prev in BEFORE_NUM else unit or (shape if shape in NUM_SHAPES else "")
+            if ctx and not re.fullmatch(r"(19|20)\d\d", num):
+                nums.append((ctx, num))
+            elif w != "một":
+                words.add(f"{prev} {num}")
+        elif w not in FILLER and not (w == "con" and nxt in PETS):
+            words.add(w)
+    return [x for x in toks if x not in FILLER][:2], words, sorted(neg), sorted(nums, key=lambda n: n[0])
+
+
+def _compare(new, old):
+    """'trung' (cùng nội dung, hoặc bản mới ít chi tiết hơn) / 'cap_nhat' / '' (hai điều khác nhau, hoặc không chắc)."""
+    first, words, neg, nums = new
+    first2, words2, neg2, nums2 = old
+    ctx2 = [c for c, _ in nums2]
+    if words == words2 and [c for c, _ in nums] == ctx2:
+        return "trung" if (neg, nums) == (neg2, nums2) else "cap_nhat"
+    if neg != neg2 or not all(n in nums2 or (n[1] == "1" and n[0] not in ctx2) for n in nums):  # "một con mèo" ~ "mèo"
+        return ""
+    # cùng 2 từ đầu: "Anh tên Minh" không phải bản rút gọn của "Anh có bạn tên Minh"
+    less = not neg and first == first2 and words < words2 and len(words - {"anh"}) >= 2
+    return "trung" if words == words2 or less else ""
+
+
 def is_duplicate(db, text):
-    k = keywords(text)
-    return any(k and len(k & keywords(m["text"])) >= max(2, int(0.8 * len(k))) for m in all_memories(db))
+    """Đã có ký ức này rồi. Bản cập nhật (đổi số / phủ định) KHÔNG phải trùng: add() sẽ thay bản cũ."""
+    new = _facts(text)
+    return any(_compare(new, _facts(m["text"])) == "trung" for m in all_memories(db))
+
+
+# ───────── Nhạy cảm: model hay quên gắn cờ -> thêm lưới từ khoá ─────────
+# Gắn thừa chỉ mất một lần hỏi anh; gắn thiếu là lưu chuyện riêng mà không hỏi. Gặp ca lọt thì thêm từ + test.
+SENSITIVE = re.compile(r"\b(bệnh|ốm|thuốc|gãy (tay|chân|xương)|béo phì|thoát vị|bong gân|tai nạn|nhiễm trùng|sức kh(oẻ|ỏe)|khám(?! phá)|đau|(bị|lên cơn) sốt|sốt cao|bị cảm|ung thư|tiểu đường|huyết áp|"
+                       r"dị ứng|phẫu thuật|mổ|viêm|hen suyễn|dạ dày|tim mạch|chấn thương|cấp cứu|nhập viện|nằm viện|(mang|có|phá|sảy) thai|"
+                       r"trầm cảm|lo âu|tâm l[ýí](?! học)|tâm thần|rối loạn|tự k[ỷỉ]|hoảng loạn|mất ngủ|tự tử|tự hại|trị liệu|"
+                       r"nợ|vay|(?<!cải )(?<!tên )lương(?! (thực|thiện|tâm|khô|y)\b)|thu nhập|thất nghiệp|phá sản|trả góp|"
+                       r"tiền (bạc|nong|trọ|nhà)|(hết|thiếu|kẹt|mất) tiền|"
+                       r"tình dục|làm tình|đồng tính|song tính|chuyển giới|khiêu dâm|bao cao su|gay(?! (cấn|gắt|go)\b)|"
+                       r"tôn giáo|công giáo|thiên chúa|phật giáo|phật tử|hồi giáo|tin lành|nhà thờ|đi (lễ|chùa)|"
+                       r"(?<!lãnh )(?<!chỉ )(?<!tiền )(?<!nhu )(?<!kiếm )(?<!trà )đạo(?! (diễn|đức|cụ|nhạc|văn|lý|hàm)\b)|"
+                       r"(?<!kinh tế )chính trị|biểu tình|đảng|bầu cử|"
+                       r"l[yi] (hôn|dị|thân)|bạo hành|bạo lực gia đình|đánh đập|ngoại tình|cờ bạc|nghiện rượu|ma t[uú][ýy]|qua đời|mồ côi)\b")
+# Gõ không dấu: bỏ các từ mơ hồ ("no", "luong", "thuoc" = thuộc, "bao hanh" = bảo hành, "vay" = vậy), chỉ giữ cụm rõ nghĩa.
+SENSITIVE_PLAIN = re.compile(r"\b(benh|suc khoe|gay (tay|chan|xuong)|beo phi|thoat vi|bong gan|tai nan|nhiem trung|(uong|mua) thuoc|thuoc (ngu|la|tay|an than)|di kham(?! pha)|dau (bung|dau|lung|hong|da day|nguc)|"
+                             r"ung thu|tieu duong|huyet ap|di ung|phau thuat|viem|cap cuu|nhap vien|nam vien|mang thai|hiv|"
+                             r"tram cam|lo au|tam ly(?! hoc)|tam than|roi loan|hoang loan|mat ngu|stress|"
+                             r"(mac|tra|thieu|vay) no|no (tien|nan|ngan hang|\d+ ?(trieu|tr|k|nghin|ty))|vay (tien|muon|von|ngan hang)|"
+                             r"tien (luong|bac|nong|tro)|(tang|tra|giam) luong|(?<!chat )(?<!so )luong (thang|thap|cao|\d+)|thu nhap|that nghiep|"
+                             r"pha san|het tien|thieu tien|tinh duc|lam tinh|sex|nguoi dong tinh|chuyen gioi|lgbt|"
+                             r"ton giao|cong giao|thien chua|phat giao|hoi giao|theo dao|dao (phat|chua)|"
+                             r"chinh tri|bieu tinh|l[yi] (hon|di)|bi bao hanh|bao hanh gia dinh|bao luc gia dinh|ngoai tinh|co bac|ma tuy)\b")
+
+
+def is_sensitive(s):
+    # So trên chữ anh gõ, không bỏ dấu câu có dấu: "nợ" khác "nơ", "đạo" khác "dạo".
+    t = " ".join(unicodedata.normalize("NFC", s.lower()).split())
+    return bool(SENSITIVE_PLAIN.search(t) or (not typed_without_marks(t) and SENSITIVE.search(t)))
 
 
 def parse_extraction(raw):
@@ -176,7 +265,7 @@ def parse_extraction(raw):
             out.append({"text": str(it["text"]).strip(), "quote": str(it["quote"]).strip(),
                         "topic": str(it.get("topic", "")).strip(),
                         "kind": "tam_thoi" if it.get("kind") == "tam_thoi" else "ben_vung",
-                        "sensitive": bool(it.get("sensitive"))})
+                        "sensitive": bool(it.get("sensitive")) or is_sensitive(str(it["text"])) or is_sensitive(str(it["quote"]))})
     return out
 
 
@@ -224,6 +313,56 @@ def selftest():
     assert recent_chat(db) == [{"role": "user", "content": "chào em"}, {"role": "assistant", "content": "dạ anh"}]
     assert recent_chat(db, 1) == [{"role": "assistant", "content": "dạ anh"}]
     clear_chat(db); assert recent_chat(db) == []
+    # cập nhật: chỉ khác số / phủ định -> thay bản cũ, giữ id
+    for old, new in [("Anh học năm 3 ngành an toàn thông tin", "Anh học năm 4 ngành an toàn thông tin"),
+                     ("Anh học năm ba ngành an toàn thông tin", "Anh học ngành an toàn thông tin năm tư"),
+                     ("Anh thích uống cà phê sữa", "Anh không thích uống cà phê sữa nữa"),
+                     ("Anh chưa có người yêu", "Anh có người yêu rồi"),
+                     ("Anh thi xác suất ngày 12 tháng 1", "Anh thi xác suất ngày 20 tháng 1"),
+                     ("Anh thi xác suất ngày 12 tháng 1", "Anh thi xác suất ngày 1 tháng 12"),
+                     ("Anh thi xác suất 12/1", "Anh thi xác suất 20/1"),
+                     ("Anh 20 tuổi", "Anh 21 tuổi"), ("Anh có một con mèo", "Anh có hai con mèo")]:
+        db = connect(":memory:")
+        i = add(db, old, "cũ", "a", today=date.today() - timedelta(days=3))
+        assert not is_duplicate(db, new), new
+        assert add(db, new, "mới", "b", "tam_thoi", True) == i, new
+        got = all_memories(db)
+        today = date.today()
+        assert got == [{"id": i, "text": new, "quote": "mới", "topic": "b", "kind": "tam_thoi", "sensitive": 1,
+                        "created": today.isoformat(), "expires": (today + timedelta(days=TEMP_DAYS)).isoformat()}], got
+        assert is_duplicate(db, new)
+    db = connect(":memory:")
+    add(db, "Anh nặng 80 kg", sensitive=True); add(db, "Anh nặng 78 kg")
+    assert [(m["text"], m["sensitive"]) for m in all_memories(db)] == [("Anh nặng 78 kg", 1)]
+    # hai điều khác nhau, hoặc không chắc -> dòng mới, bản cũ còn nguyên
+    for old, new in [("Anh nuôi mèo tên Mướp", "Anh nuôi chó tên Lu"), ("Anh có 1 em gái", "Anh có 2 con mèo"),
+                     ("Anh thi xác suất ngày 12 tháng 1", "Anh thi triết ngày 12 tháng 1"),
+                     ("Anh thi cuối kỳ môn xác suất vào thứ Sáu", "Anh thi cuối kỳ môn triết vào thứ Sáu"),
+                     ("Anh thi Toán 1 ngày 12 tháng 1", "Anh thi Toán 2 ngày 15 tháng 1"),
+                     ("Anh học tiếng Nhật thứ 3", "Anh học tiếng Nhật thứ 5"),
+                     ("Anh đi Đà Lạt năm 2022", "Anh đi Đà Lạt năm 2024"), ("Anh ghét mèo", "Anh thích mèo"),
+                     ("Anh thích ăn bún chả", "Anh thích ăn bún đậu"), ("Mẹ anh thích cà phê", "Anh thích cà phê"), ("Anh có bạn tên Minh", "Anh tên Minh"),
+                     ("Anh thích mèo nhưng không thích chó", "Anh không thích mèo")]:
+        db = connect(":memory:")
+        i = add(db, old)
+        assert not is_duplicate(db, new), new
+        assert add(db, new) != i and [m["text"] for m in all_memories(db)] == [new, old], new
+    db = connect(":memory:")
+    add(db, "Anh nuôi một con mèo tên Mướp"); add(db, "Anh học năm 3 ngành an toàn thông tin")
+    for s in ("Anh nuôi mèo", "Anh nuôi mèo tên Mướp", "Anh học ngành an toàn thông tin", "Anh đang học năm ba ngành an toàn thông tin"):
+        assert is_duplicate(db, s), s
+    # nhạy cảm: từ khoá bổ sung cho cờ của model, không bao giờ hạ cờ
+    flag = lambda text, quote="x", s=False: parse_extraction(json.dumps(  # noqa: E731
+        {"memories": [{"text": text, "quote": quote, "sensitive": s}]}))[0]["sensitive"]
+    for s in ("Anh bị trầm cảm", "Anh đang uống thuốc dạ dày", "Anh nợ 5 triệu", "Anh nhận lương 10 triệu", "Anh vay tiền ngân hàng",
+              "Anh theo đạo Phật", "Anh không thích nói chuyện chính trị", "Bố mẹ anh ly hôn", "Anh từng bị bạo hành", "Anh ngại nói về tình dục",
+              "anh bi tram cam", "anh dang no 5 trieu", "bo me anh ly hon", "anh theo dao phat"):
+        assert flag(s) and flag("Anh kể chuyện", s), s
+    for s in ("Anh thích ăn bún bò", "Anh học công nghệ thông tin", "Anh nuôi mèo tên Mướp", "Anh bị bạn trêu", "Anh thích thắt nơ",
+              "Anh quan tâm chất lượng", "Anh hay đi dạo", "Anh thích khám phá", "Anh muốn làm đạo diễn", "Anh nghe cải lương",
+              "anh an no roi", "may anh con bao hanh", "anh hay di dao", "sao vay em", "anh thich hang chat luong cao"):
+        assert not flag(s) and not flag("Anh kể chuyện", s), s
+    assert flag("Anh thích ăn bún bò", s=True)
     print("memory selftest ok")
 
 

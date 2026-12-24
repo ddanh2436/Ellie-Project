@@ -100,9 +100,10 @@ header { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 
 .note svg.i { width: 15px; height: 15px; }
 .ask { align-self: center; background: var(--note); color: var(--note-ink); padding: 12px 14px; border-radius: var(--radius-sm); font-size: 14px; max-width: 92%; }
 .ask .row { display: flex; gap: 8px; margin-top: 8px; }
-.chip { min-height: 36px; border: 1px solid var(--line); background: var(--card-2); border-radius: 99px; padding: 6px 14px; font-size: 14px; transition: border-color .2s; }
+.chip { white-space: nowrap; min-height: 36px; border: 1px solid var(--line); background: var(--card-2); border-radius: 99px; padding: 6px 14px; font-size: 14px; transition: border-color .2s; }
 .chip:hover { border-color: var(--primary); }
 .chip.danger { color: var(--danger); }
+.chip:disabled { opacity: .5; cursor: default; }
 .typing { align-self: flex-start; background: var(--her); border-radius: 20px; padding: 13px 16px; display: flex; gap: 5px; }
 .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: dot 1.2s infinite; }
 .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
@@ -117,9 +118,8 @@ textarea:focus { outline: none; border-color: var(--primary); }
 #send { width: 46px; height: 46px; border: 0; border-radius: 50%; display: grid; place-items: center; color: #fff;
   background: linear-gradient(135deg, var(--accent), #db2777); transition: filter .2s, opacity .2s; }
 #send:hover { filter: brightness(1.1); }
-#send:disabled { opacity: .45; cursor: default; }
 footer { display: flex; gap: 4px; justify-content: space-between; padding: 0 12px 10px; font-size: 13px; }
-.link { background: none; border: 0; color: var(--muted); padding: 8px 8px; min-height: 36px; border-radius: 10px; }
+.link { white-space: nowrap; background: none; border: 0; color: var(--muted); padding: 8px 8px; min-height: 36px; border-radius: 10px; }
 .link:hover { color: var(--ink); background: var(--card-2); }
 
 /* ───────── Hộp thoại ───────── */
@@ -129,6 +129,8 @@ dialog::backdrop { background: rgb(8 5 12 / .6); backdrop-filter: blur(2px); }
 .dlg-head { display: flex; align-items: center; gap: 8px; padding: 14px 14px 14px 20px; border-bottom: 1px solid var(--line); }
 .dlg-head h2 { font-size: 16px; margin: 0; flex: 1; }
 .dlg-body { max-height: 62vh; overflow-y: auto; padding: 8px 20px 20px; }
+#memmsg { margin: 10px auto 0; }
+#memmsg:empty { display: none; }
 .mem { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .mem small { color: var(--muted); grid-column: 1; }
 .mem .acts { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 6px; align-items: start; }
@@ -163,6 +165,12 @@ body.chat-only :is(#stage, #splitter) { display: none; }
   body { grid-template-columns: 1fr; grid-template-rows: 40dvh 1fr; gap: 10px; padding: 10px; }
   #splitter, .wide-only { display: none !important; }
   .msg { max-width: 90%; }
+  .chip, header .chip, .link, .seg label, select { min-height: 44px; min-width: 44px; }
+  .seg label { display: inline-flex; align-items: center; justify-content: center; flex: 1; white-space: nowrap; }
+  .setting:has(> .seg, > select) { grid-template-columns: minmax(0, 1fr); }  /* màn hẹp: ô chọn xuống hàng riêng, khỏi ép chữ */
+  .setting > :is(.seg, select) { grid-row: auto; grid-column: 1; width: 100%; margin-top: 8px; }
+  header { gap: 4px; padding: 14px 8px 14px 12px; }
+  #status { white-space: nowrap; gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -227,8 +235,9 @@ body.chat-only :is(#stage, #splitter) { display: none; }
 
 <dialog id="memdlg" aria-labelledby="memdlg-h">
   <div class="dlg-head"><h2 id="memdlg-h">Những điều Ellie nhớ</h2>
-    <button class="chip" id="btn-pause" type="button"></button>
+    <button class="chip" id="btn-pause" type="button" hidden></button>
     <button class="iconbtn" type="button" data-close aria-label="Đóng"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <p class="sys" id="memmsg" role="status"></p>
   <div class="dlg-body" id="memlist"></div>
 </dialog>
 
@@ -651,14 +660,15 @@ addEventListener('pointermove', e => {
 
 // ═════════ ChatController ═════════
 const log = document.getElementById('log'), form = document.getElementById('form');
-const input = document.getElementById('input'), send = document.getElementById('send'), statusEl = document.getElementById('status');
+const input = document.getElementById('input'), statusEl = document.getElementById('status');
 const STATUS = { idle: 'Đang ở đây', listening: 'Đang nghe anh…', thinking: 'Đang nghĩ…', speaking: 'Đang nhắn…' };
 function setState(s) { statusEl.dataset.state = s; statusEl.textContent = STATUS[s]; ctrl?.setState(s); }
 const ICON = id => `<svg class="i" aria-hidden="true"><use href="#${id}"/></svg>`;
 
+let typing = null;                                                          // dấu "đang nhắn", luôn nằm cuối khung chat
 function add(cls, text) {
   const d = document.createElement('div'); d.className = cls; d.textContent = text;
-  log.append(d); log.scrollTop = log.scrollHeight; return d;
+  log.append(d); if (typing) log.append(typing); log.scrollTop = log.scrollHeight; return d;
 }
 function addNote(text) { const d = add('note', ''); d.innerHTML = ICON('i-pin'); d.append(' Em nhớ: ' + text); }
 function addNotes(res) {
@@ -668,7 +678,11 @@ function addNotes(res) {
     const row = document.createElement('div'); row.className = 'row';
     const yes = Object.assign(document.createElement('button'), { className: 'chip', type: 'button', textContent: 'Lưu' });
     const no = Object.assign(document.createElement('button'), { className: 'chip', type: 'button', textContent: 'Đừng lưu' });
-    yes.onclick = async () => { await api('/api/remember', m); d.replaceWith(Object.assign(document.createElement('div'), { className: 'sys', textContent: 'Đã lưu.' })); addNote(m.text); };
+    yes.onclick = async () => {
+      yes.disabled = no.disabled = true;                                    // bấm hai lần không lưu trùng
+      try { await api('/api/remember', m); } catch (err) { yes.disabled = no.disabled = false; add('sys', 'Chưa lưu được: ' + err.message); return; }
+      d.replaceWith(Object.assign(document.createElement('div'), { className: 'sys', textContent: 'Đã lưu.' })); addNote(m.text);
+    };
     no.onclick = () => { d.textContent = 'Em không lưu điều đó.'; d.className = 'sys'; };
     row.append(yes, no); d.append(row);
   }
@@ -690,7 +704,7 @@ function splitSpeech(text) {
 }
 async function typeChunk(el, prefix, part, audio) {                         // hiện dần một câu, chạy vừa đúng thời lượng câu nói
   const fast = settings.reduce && !audio, step = fast ? part.length : Math.max(1, Math.round(part.length / 60));
-  const tick = audio ? Math.max(15, 1000 * audio.duration / Math.ceil(part.length / step)) : 34;
+  const tick = audio && isFinite(audio.duration) ? Math.max(15, 1000 * audio.duration / Math.ceil(part.length / step)) : 34;
   if (audio) voice.play(audio);
   for (let i = 0; i < part.length; i += step) {
     el.textContent = prefix + part.slice(0, i + step); ctrl?.speak(part[Math.min(i + step, part.length) - 1]);
@@ -714,7 +728,7 @@ async function typeOut(el, parts, first) {                                  // p
 const voice = {
   ctx: null, an: null, buf: null, cur: null, on: false,
   unlock() {                                                                // trình duyệt chỉ cho phát tiếng sau khi anh bấm/gõ
-    if (this.ctx) return this.ctx.resume();
+    if (this.ctx) return this.ctx.resume().catch(() => {});
     try {
       this.ctx = new AudioContext(); this.an = this.ctx.createAnalyser(); this.an.fftSize = 512;
       this.buf = new Float32Array(this.an.fftSize); this.an.connect(this.ctx.destination);
@@ -722,21 +736,26 @@ const voice = {
   },
   async load(text) {                                                        // trả <audio> đã sẵn sàng, hoặc null (tắt / lỗi / mất mạng)
     if (!this.on || !settings.voice) return null;
+    let url;
     try {
       const r = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voice: settings.voiceName }),
                               signal: AbortSignal.timeout(10000) });  // quá lâu: thôi đọc, hiện chữ ngay
       if (r.status !== 200) return null;
-      const a = new Audio(URL.createObjectURL(await r.blob()));
-      await new Promise((ok, bad) => { a.onloadedmetadata = ok; a.onerror = bad; });
+      const a = new Audio(url = URL.createObjectURL(await r.blob()));
+      await new Promise((ok, bad) => { a.onloadedmetadata = ok; a.onerror = bad; setTimeout(bad, 5000); });
       return a;
-    } catch { return null; }
+    } catch { if (url) URL.revokeObjectURL(url); return null; }
   },
   play(a) {
     this.stop(); this.cur = a;
-    if (this.ctx) this.ctx.createMediaElementSource(a).connect(this.an);
-    a.play().catch(() => {});
+    try { if (this.ctx) this.ctx.createMediaElementSource(a).connect(this.an); } catch {}
+    a.over = new Promise(r => {                                             // luôn kết thúc: đọc xong, bị dừng, lỗi, bị từ chối phát, hoặc quá giờ
+      a.onended = a.onpause = a.onerror = r;
+      setTimeout(r, isFinite(a.duration) ? 1000 * a.duration + 4000 : 30000);
+      a.play().catch(r);
+    }).catch(() => {});
   },
-  done(a) { return a.ended || a.paused && a.currentTime > 0 ? Promise.resolve() : new Promise(r => { a.onended = r; a.onpause = r; }); },
+  async done(a) { await a.over; if (this.cur === a) this.stop(); },
   stop() { if (this.cur) { this.cur.pause(); URL.revokeObjectURL(this.cur.src); this.cur = null; } },
   level() {                                                                 // 0..1, hoặc undefined khi không có tiếng đang phát
     if (!this.cur || this.cur.paused || !this.an) return undefined;
@@ -746,33 +765,52 @@ const voice = {
   },
 };
 
-form.onsubmit = async e => {
-  e.preventDefault();
-  const msg = input.value.trim(); if (!msg) return;
-  input.value = ''; input.style.height = '';
-  add(msg.startsWith('/') ? 'sys' : 'msg me', msg);
-  voice.unlock(); voice.stop();
-  send.disabled = true; setState('thinking');
-  const typing = add('typing', ''); typing.innerHTML = '<i></i><i></i><i></i>'; typing.setAttribute('role', 'status'); typing.setAttribute('aria-label', 'Ellie đang nhắn');
+// Hàng chờ: mỗi lúc chỉ một lượt. Tin gõ thêm khi Ellie đang trả lời hiện ngay, hết lượt thì gộp lại gửi một lần; lệnh "/" gửi riêng.
+const queue = [];                                                           // { msg, el: bong bóng đã hiện, clear: xoá lịch sử }
+let busy = false;
+async function turn(msg, clear) {
+  voice.stop(); setState('thinking');
+  typing = add('typing', ''); typing.innerHTML = '<i></i><i></i><i></i>'; typing.setAttribute('role', 'status'); typing.setAttribute('aria-label', 'Ellie đang nhắn');
+  const untype = () => { typing?.remove(); typing = null; };
   try {
     const res = await api('/api/chat', { msg });
-    if (res.system) { typing.remove(); add('sys', res.system); setState('idle'); }
-    if (res.reply) {
+    if (clear) log.textContent = '';
+    if (res.system) { untype(); add('sys', res.system); }
+    if (clear) log.append(...queue.flatMap(q => q.el ?? []));               // giữ lại các tin còn chờ gửi
+    if (res.reply?.trim()) {
       const parts = splitSpeech(res.reply), first = await voice.load(parts[0]);   // câu đầu ~1 s; lỗi thì nhắn chữ như cũ
-      typing.remove(); ctrl?.react(res.react); await typeOut(add('msg her', ''), parts, first);
+      untype(); ctrl?.react(res.react); await typeOut(add('msg her', ''), parts, first);
     }
     addNotes(res);
   } catch (err) {
-    typing.remove(); setState('idle'); add('sys', 'Lỗi: ' + err.message + '\n(Ollama đã bật chưa?)');
-  }
-  send.disabled = false; input.focus();
+    add('sys', 'Lỗi: ' + err.message + (clear ? '' : '\n(Ollama đã bật chưa?)'));
+  } finally { untype(); ctrl?.quiet(); setState('idle'); }
+}
+async function enqueue(item) {
+  queue.push(item);
+  if (busy) return;
+  busy = true;
+  try {
+    while (queue.length) {
+      const cmd = queue.findIndex(q => q.msg.startsWith('/'));
+      const batch = queue.splice(0, cmd < 0 ? queue.length : cmd || 1);
+      await turn(batch.map(q => q.msg).join('\n'), batch[0].clear);
+    }
+  } finally { busy = false; }
+}
+form.onsubmit = e => {
+  e.preventDefault();
+  const msg = input.value.trim(); if (!msg) return;
+  input.value = ''; input.style.height = ''; input.focus();
+  voice.unlock();
+  enqueue({ msg, el: add(msg.startsWith('/') ? 'sys' : 'msg me', msg) });
 };
-input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
 input.addEventListener('input', () => {
   input.style.height = ''; input.style.height = Math.min(input.scrollHeight, 140) + 'px';
-  if (!send.disabled) setState(input.value.trim() ? 'listening' : 'idle');
+  if (!busy) setState(input.value.trim() ? 'listening' : 'idle');
 });
-input.addEventListener('blur', () => { if (!send.disabled && statusEl.dataset.state === 'listening') setState('idle'); });
+input.addEventListener('blur', () => { if (!busy && statusEl.dataset.state === 'listening') setState('idle'); });
 
 async function goodbye() {
   ctrl?.react({ emotion: 'happy', intensity: 0.4, gesture: 'wave' });
@@ -781,18 +819,22 @@ async function goodbye() {
   catch (err) { add('sys', 'Lỗi: ' + err.message); }
 }
 document.getElementById('btn-bye').onclick = goodbye;
-document.getElementById('lnk-clear').onclick = async () => {
-  if (!confirm('Xoá toàn bộ lịch sử trò chuyện? (Ký ức vẫn giữ.)')) return;
-  const res = await api('/api/chat', { msg: '/reset' }); log.textContent = ''; add('sys', res.system);
+document.getElementById('lnk-clear').onclick = () => {
+  if (confirm('Xoá toàn bộ lịch sử trò chuyện? (Ký ức vẫn giữ.)')) enqueue({ msg: '/reset', clear: true });
 };
 
 // ═════════ MemoryManager (bảng ký ức) ═════════
-const memdlg = document.getElementById('memdlg'), memlist = document.getElementById('memlist');
+const memdlg = document.getElementById('memdlg'), memlist = document.getElementById('memlist'), memmsg = document.getElementById('memmsg');
+async function memDo(cmd) {                                                 // chạy lệnh (nếu có) rồi tải lại bảng; kết quả hoặc lỗi hiện ngay trong hộp
+  memmsg.textContent = '';
+  try { const res = cmd && await api('/api/chat', { msg: cmd }); await loadMems(); memmsg.textContent = res?.system ?? ''; }
+  catch (err) { memmsg.textContent = 'Lỗi: ' + err.message; }
+}
 async function loadMems() {
   const { memories, paused } = await api('/api/memories');
   const bp = document.getElementById('btn-pause');
   bp.textContent = paused ? 'Bật ghi nhớ' : 'Tạm tắt ghi nhớ';
-  bp.onclick = async () => { await api('/api/chat', { msg: paused ? '/resume' : '/pause' }); loadMems(); };
+  bp.hidden = false; bp.onclick = () => memDo(paused ? '/resume' : '/pause');
   memlist.textContent = '';
   if (!memories.length) { memlist.innerHTML = '<p class="sys">Ellie chưa nhớ gì. Cứ trò chuyện, cuối buổi bấm "Tạm biệt".</p>'; return; }
   for (const m of memories) {
@@ -802,13 +844,13 @@ async function loadMems() {
     meta.textContent = `#${m.id} · ${m.created}${m.kind === 'tam_thoi' ? ' · tạm thời, hết hạn ' + m.expires : ''}${m.sensitive ? ' · nhạy cảm' : ''}${m.quote ? ' · "' + m.quote + '"' : ''}`;
     const acts = document.createElement('div'); acts.className = 'acts';
     const ed = Object.assign(document.createElement('button'), { className: 'chip', type: 'button', textContent: 'Sửa' });
-    ed.onclick = async () => { const v = prompt('Sửa ký ức:', m.text); if (v && v.trim()) { await api('/api/chat', { msg: `/edit ${m.id} ${v.trim()}` }); loadMems(); } };
+    ed.onclick = () => { const v = prompt('Sửa ký ức:', m.text); if (v && v.trim()) memDo(`/edit ${m.id} ${v.trim()}`); };
     const del = Object.assign(document.createElement('button'), { className: 'chip danger', type: 'button', textContent: 'Xoá' });
-    del.onclick = async () => { if (confirm('Xoá hẳn ký ức này?')) { await api('/api/chat', { msg: `/forget ${m.id}` }); loadMems(); } };
+    del.onclick = () => { if (confirm('Xoá hẳn ký ức này?')) memDo(`/forget ${m.id}`); };
     acts.append(ed, del); row.append(txt, acts, meta); memlist.append(row);
   }
 }
-const openMem = () => { loadMems(); memdlg.showModal(); };
+const openMem = () => { memDo(); memdlg.showModal(); };
 document.getElementById('btn-mem').onclick = openMem; document.getElementById('lnk-mem').onclick = openMem;
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
 
@@ -873,7 +915,7 @@ api('/api/state').then(s => {
     pick.onchange = () => { settings.voiceName = pick.value; save(); };
     document.getElementById('voice-pick-row').hidden = false;
   }
-  for (const m of s.history) add(m.role === 'user' ? 'msg me' : 'msg her', m.content);
+  for (const m of s.history) if (m.content.trim()) add(m.role === 'user' ? 'msg me' : 'msg her', m.content);
   if (!s.history.length) add('msg her', 'Anh tới rồi nè. Hôm nay của anh thế nào?');   // chỉ để chào, không gửi cho model
 }).catch(() => add('sys', 'Không kết nối được server.'));
 input.focus();
