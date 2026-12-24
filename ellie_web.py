@@ -157,8 +157,8 @@ def chat(msg):
     if out is not None:
         return {"system": out}
     users = [m["content"] for m in state["history"] if m["role"] == "user"] + [msg]
-    level = chatbot.risk_level_convo(users)
-    reply = chatbot.respond(state["history"], msg, stream=False, db=db)
+    level = chatbot.assess(users)
+    reply = chatbot.respond(state["history"], msg, stream=False, db=db, level=level)
     memory.log_chat(db, "user", msg)
     memory.log_chat(db, "assistant", reply)
     if level == "normal" and not memory.is_paused(db):  # không trích ký ức từ tin nhắn khủng hoảng, tin gửi lúc /pause
@@ -316,6 +316,7 @@ def selftest_db():
     """/pause và do_POST, trên DB trong RAM + câu trả lời giả: không đụng ellie_memory.db, không gọi model."""
     global db, state
     real = db, state, chatbot.respond
+    chatbot.RISK_MODEL = False
     db, state = memory.connect(":memory:"), {"history": [], "pending": [], "notes": [], "asks": []}
     chatbot.respond = lambda history, msg, **kw: "dạ anh"
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
